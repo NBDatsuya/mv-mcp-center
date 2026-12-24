@@ -5,11 +5,13 @@
   "packageManager": "pnpm@12.6.0",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
+  "bin": { "mv-mcp-center": "src/cli.js" },
   "imports": { "#one-mcp": "./vendor/1mcp/index.ts" },
   "engines": {
     "node": ">=22.19"
   },
   "scripts": {
+    "deploy": "pwsh.exe -NoProfile -File scripts/deploy.ps1",
     "start": "node src/main.js",
     "test": "node --test test/*.test.js",
     "build": "pnpm --dir frontend run build",
