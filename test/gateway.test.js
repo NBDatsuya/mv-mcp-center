@@ -6,6 +6,7 @@ import { resolve, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { gateway } from '../src/gateway.js'
+import { exposure } from '../src/router.js'
 
 async function nativeSettings(dir, name) {
   await mkdir(join(dir, 'work'), { recursive: true })
@@ -134,6 +135,89 @@ async function cold(t, servers, startupTimeoutMs = 5000) {
   const state = async () => (await fetch(origin + '/api/state')).json()
   return { connect, state, running }
 }
+
+test('dashboard serves only the active UI assets with no caching', async (t) => {
+  const { running } = await cold(t, {})
+  const { origin } = await running
+  const home = await fetch(origin)
+  assert.equal(home.status, 200)
+  assert.match(home.headers.get('content-type'), /^text\/html/)
+  assert.equal(home.headers.get('cache-control'), 'no-store')
+  assert.match(home.headers.get('content-security-policy'), /frame-ancestors 'none'/)
+  const html = await home.text()
+  const built = html.includes('/app.js')
+  const active = built ? ['/app.js', '/index.css'] : ['/ui.js', '/ui.css']
+  const inactive = built ? ['/ui.js', '/ui.css'] : ['/app.js', '/index.css']
+  for (const path of active) {
+    const response = await fetch(origin + path)
+    assert.equal(response.status, 200)
+    assert.match(response.headers.get('content-type'), path.endsWith('.js') ? /javascript/ : /text\/css/)
+    assert.equal(response.headers.get('cache-control'), 'no-store')
+    assert.ok((await response.text()).length)
+  }
+  for (const path of [...inactive, '/index.html', '/package.json', '/?extra'])
+    assert.equal((await fetch(origin + path)).status, 404)
+  assert.equal((await fetch(origin + '/favicon.ico')).status, 204)
+})
+
+test('MCP routes reject URL aliases and bind sessions to their full endpoint', async (t) => {
+  const { running } = await cold(t, {})
+  const { origin } = await running
+  const path = '/mcp/hybrid/a__now,b__now'
+  assert.deepEqual(exposure(path + '?preset=demo'), {
+    mode: 'hybrid', pins: new Set(['a__now', 'b__now']), preset: 'demo',
+  })
+  for (const invalid of [
+    '/mcp/', '/MCP', '/mcp/router/', '/mcp/hybrid/a,,b', '/mcp/hybrid/%61',
+    '/mcp/hybrid/%ZZ', '/mcp?preset=a&preset=b', '/mcp?preset=', '/mcp?unknown=a',
+    '/mcp/router?preset=%61', path + '?preset=a&extra=b',
+  ]) {
+    assert.equal(exposure(invalid), undefined)
+    assert.equal((await fetch(origin + invalid)).status, 404, invalid)
+  }
+
+  const client = new Client({ name: 'endpoint-check', version: '1' })
+  const transport = new StreamableHTTPClientTransport(new URL(origin + path))
+  t.after(() => client.close())
+  await client.connect(transport)
+  assert.ok(transport.sessionId)
+  for (const other of ['/mcp', '/mcp/router', '/mcp/hybrid/a__now', path + '?preset=demo']) {
+    const response = await fetch(origin + other, {
+      method: 'DELETE',
+      headers: { 'mcp-session-id': transport.sessionId },
+    })
+    assert.equal(response.status, 404, other)
+  }
+  assert.equal((await client.listTools()).tools.length, 3)
+  await transport.terminateSession()
+})
+
+test('management and MCP routes enforce separate JSON limits and exact paths', async (t) => {
+  const { running, state } = await cold(t, {})
+  const { origin } = await running
+  const headers = { origin, 'x-mv-mcp-center': 'local' }
+  const post = (path, body, requestHeaders = headers) =>
+    fetch(origin + path, { method: 'POST', headers: requestHeaders, body })
+  const settings = '/api/exposure'
+  const limit = 512 * 1024
+  const mcpLimit = 8 * 1024 * 1024
+  const payload = JSON.stringify({ mode: 'router', pins: [] })
+
+  assert.equal((await post(settings, '{', { origin })).status, 403)
+  assert.equal((await post(settings, payload, { 'x-mv-mcp-center': 'local' })).status, 403)
+  assert.equal((await post(settings, Buffer.from(payload.padEnd(limit)))).status, 200)
+  assert.equal((await post(settings, payload.padEnd(limit + 1))).status, 413)
+  assert.equal((await post('/mcp', '{}'.padEnd(mcpLimit))).status, 400)
+  assert.equal((await post('/mcp', '{}'.padEnd(mcpLimit + 1))).status, 413)
+  for (const path of [settings, '/mcp']) {
+    const response = await post(path, '{"private":')
+    assert.equal(response.status, 400)
+    assert.deepEqual(await response.json(), { error: '请检查配置和服务启动命令' })
+  }
+  for (const path of ['/API/state', '/api/state/', '/api/state?extra', '/mcp/unknown'])
+    assert.equal((await fetch(origin + path)).status, 404)
+  assert.equal((await state()).exposure.mode, 'router')
+})
 
 test(
   'first discovery on two sessions waits for slow backend and excludes failed backend',

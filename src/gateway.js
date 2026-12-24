@@ -1,4 +1,5 @@
-import { createServer } from 'node:http'
+import express from 'express'
+import { fileURLToPath } from 'node:url'
 import { ConfigWatcher, TagQueryEvaluator } from '#one-mcp'
 import { isDeepStrictEqual } from 'node:util'
 import { existsSync, statSync } from 'node:fs'
@@ -18,6 +19,40 @@ import { Catalog, parse } from './catalog.js'
 import { basename, dirname, join } from 'node:path'
 
 const MAX_SETTINGS_BYTES = 512 * 1024
+const MAX_MCP_BYTES = 8 * 1024 * 1024
+
+/** Keep accepting JSON from clients that omit the media type. */
+function jsonBody(limit) {
+  return express.json({ limit, type: () => true, inflate: false })
+}
+
+const ROUTER_OPTIONS = { caseSensitive: true, strict: true }
+
+/** Allow the inline ScrollAreaViewport style emitted by the locked reka-ui version. */
+function securityHeaders(_req, res, next) {
+  res.set({
+    'Cache-Control': 'no-store',
+    'Content-Security-Policy':
+      "default-src 'self'; style-src 'self' 'sha256-6kJHBrMeYPjuL963zk84BmND3Z4cszEoZMFiRK2nkPY='; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
+  })
+  next()
+}
+
+/** Reject noncanonical URLs before reading a potentially large MCP request. */
+function selectProfile(req, res, next) {
+  const profile = exposure(req.originalUrl, req.query, req.params.pins)
+  if (!profile) return res.status(404).json({})
+  res.locals.profile = profile
+  next()
+}
+
+/** Keep parser and upstream details out of HTTP error responses. */
+function handleError(error, _req, res, _next) {
+  if (res.headersSent) return res.end()
+  if (error?.type === 'entity.too.large') return res.status(413).json({})
+  if (error instanceof URIError) return res.status(404).json({})
+  res.status(400).json({ error: '请检查配置和服务启动命令' })
+}
 
 /** Keep a missing settings file equivalent to a fresh router installation. */
 async function readExposure(path) {
@@ -44,18 +79,20 @@ async function saveExposure(path, { mode, pins }) {
 const built = existsSync(
   new URL('../frontend/dist/index.html', import.meta.url),
 )
-const root = built ? '../frontend/dist/' : '../public/'
-const pages = built
-  ? new Map([
-      ['/', ['index.html', 'text/html']],
-      ['/app.js', ['app.js', 'text/javascript']],
-      ['/index.css', ['index.css', 'text/css']],
-    ])
-  : new Map([
-      ['/', ['index.html', 'text/html']],
-      ['/ui.js', ['ui.js', 'text/javascript']],
-      ['/ui.css', ['ui.css', 'text/css']],
-    ])
+const uiRoot = fileURLToPath(new URL(built ? '../frontend/dist/' : '../public/', import.meta.url))
+const assets = built ? ['/app.js', '/index.css'] : ['/ui.js', '/ui.css']
+
+/** Serve only the selected dashboard entry point and its two public assets. */
+function sendPage(req, res) {
+  const file = req.path === '/' ? 'index.html' : req.path.slice(1)
+  res.sendFile(file, {
+    root: uiRoot,
+    lastModified: false,
+    cacheControl: false,
+    acceptRanges: false,
+  })
+}
+
 export async function gateway(
   file,
   port = 0,
@@ -229,123 +266,125 @@ export async function gateway(
     return { server, transport }
   }
   let origin
-  const http = createServer(async (req, res) => {
-    const answer = (status, obj) => {
-      res.writeHead(status, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(obj))
+  const app = express()
+  app.disable('x-powered-by')
+  app.disable('etag')
+  app.enable('case sensitive routing')
+  app.enable('strict routing')
+
+  /** Check the exact local host and port before dispatching any route. */
+  function validateOrigin(req, res, next) {
+    const source = req.get('origin')
+    if ('http://' + req.get('host') !== origin || (source && source !== origin))
+      return res.status(403).json({})
+    next()
+  }
+
+  /** Bind every request to the original endpoint, including its preset. */
+  async function handleMcp(req, res) {
+    const path = req.originalUrl
+    const profile = res.locals.profile
+    const body = req.body
+    const id = req.get('mcp-session-id')
+    let session = sessions.get(id)
+    if (!id && isInitializeRequest(body)) {
+      if (profile.preset && !Object.hasOwn(presets, profile.preset))
+        return res.status(404).json({})
+      session = open(path, profile)
+      await session.server.connect(session.transport)
     }
-    // Allow the static ScrollAreaViewport style emitted by the locked reka-ui version.
-    res.setHeader('Cache-Control', 'no-store')
-    res.setHeader(
-      'Content-Security-Policy',
-      "default-src 'self'; style-src 'self' 'sha256-6kJHBrMeYPjuL963zk84BmND3Z4cszEoZMFiRK2nkPY='; frame-ancestors 'none'; object-src 'none'; base-uri 'none'",
-    )
-    try {
-      if (
-        'http://' + req.headers.host !== origin ||
-        (req.headers.origin && req.headers.origin !== origin)
-      )
-        return answer(403, {})
-      const path = req.url
-      if (path === '/favicon.ico') return answer(204, {})
-      if (req.method === 'GET' && pages.has(path)) {
-        const [page, type] = pages.get(path)
-        res.setHeader('Content-Type', type + '; charset=utf-8')
-        return res.end(await readFile(new URL(root + page, import.meta.url)))
-      }
-      if (path === '/api/state' && req.method === 'GET') {
-        const live = new Map(catalog.view().map((s) => [s.id, s]))
-        return answer(200, {
-          starting,
-          watchConfig,
-          configError,
-          presets: Object.keys(presets),
-          discovery,
-          endpoint: origin + '/mcp',
-          exposure: { mode: active.mode, pins: [...active.pins] },
-          exposedCount: active.mode === 'native' ? catalog.list().length
-            : routerTools.length + (active.mode === 'hybrid'
-              ? catalog.list().filter((tool) => active.pins.has(tool.name)).length : 0),
-          sessions: sessions.size,
-          servers: Object.keys(specs).map((id) => ({
-            id,
-            tools: [],
-            online: false,
-            transport: specs[id].url ? 'HTTP' : 'stdio',
-            ...live.get(id),
-            failed: errors.has(id),
-          })),
-        })
-      }
-      if (req.method === 'POST' && (path === '/api/exposure' || path.startsWith('/api/reload/'))) {
-        if (
-          req.headers.origin !== origin ||
-          req.headers['x-mv-mcp-center'] !== 'local'
-        )
-          return answer(403, {})
-        if (starting) return answer(503, { error: 'initializing' })
-        if (path === '/api/exposure') {
-          const chunks = []
-          let bytes = 0
-          for await (const chunk of req) {
-            bytes += chunk.length
-            if (bytes > MAX_SETTINGS_BYTES) return answer(413, {})
-            chunks.push(chunk)
-          }
-          const next = exposureSchema.parse(JSON.parse(Buffer.concat(chunks).toString()))
-          return await serialize(async () => {
-            if (!isDeepStrictEqual(active, next)) {
-              try {
-                await saveExposure(settingsPath, next)
-              } catch {
-                return answer(500, { error: '保存失败' })
-              }
-              active = next
-              notify(true)
-            }
-            return answer(200, { ok: true })
-          })
-        }
-        const id = path.slice('/api/reload/'.length)
-        return await serialize(async () => {
-          const fresh = (await config()).servers
-          if (!Object.hasOwn(fresh, id)) return answer(404, {})
-          const delta = await reload(id, fresh[id], AbortSignal.timeout(15000))
-          return answer(200, delta)
-        })
-      }
-      const profile = exposure(path)
-      if (!profile) return answer(404, {})
-      let body
-      if (req.method === 'POST') {
-        const chunks = []
-        let n = 0
-        for await (const b of req) {
-          n += b.length
-          if (n > 8 * 1024 * 1024) return answer(413, {})
-          chunks.push(b)
-        }
-        body = JSON.parse(Buffer.concat(chunks).toString())
-      }
-      const id = req.headers['mcp-session-id']
-      let session = sessions.get(id)
-      if (!id && isInitializeRequest(body)) {
-        if (profile.preset && !Object.hasOwn(presets, profile.preset))
-          return answer(404, {})
-        session = open(path, profile)
-        await session.server.connect(session.transport)
-      }
-      if (!session || (id && session.path !== path))
-        return answer(id ? 404 : 400, {})
-      await session.transport.handleRequest(req, res, body)
-    } catch {
-      if (!res.headersSent) answer(400, { error: '请检查配置和服务启动命令' })
-      else res.end()
-    }
+    if (!session || (id && session.path !== path))
+      return res.status(id ? 404 : 400).json({})
+    await session.transport.handleRequest(req, res, body)
+  }
+
+  const mcp = express.Router(ROUTER_OPTIONS)
+  // Full paths keep /mcp distinct from /mcp/ and preserve the SDK request URL.
+  mcp.route(['/mcp', '/mcp/router', '/mcp/hybrid/:pins'])
+    .all(selectProfile)
+    .post(jsonBody(MAX_MCP_BYTES))
+    .all(handleMcp)
+
+  app.use(securityHeaders, validateOrigin)
+  app.use(mcp)
+  app.use((req, res, next) => {
+    if (req.url === '/favicon.ico') return res.status(204).end()
+    if (req.url !== req.path || req.method === 'HEAD') return res.status(404).json({})
+    next()
   })
-  await new Promise((ok, fail) =>
-    http.once('error', fail).listen(port, '127.0.0.1', ok),
-  )
+  app.get(['/', ...assets], sendPage)
+
+  const admin = express.Router(ROUTER_OPTIONS)
+  admin.get('/state', (_req, res) => {
+    const live = new Map(catalog.view().map((s) => [s.id, s]))
+    res.json({
+      starting,
+      watchConfig,
+      configError,
+      presets: Object.keys(presets),
+      discovery,
+      endpoint: origin + '/mcp',
+      exposure: { mode: active.mode, pins: [...active.pins] },
+      exposedCount: active.mode === 'native' ? catalog.list().length
+        : routerTools.length + (active.mode === 'hybrid'
+          ? catalog.list().filter((tool) => active.pins.has(tool.name)).length : 0),
+      sessions: sessions.size,
+      servers: Object.keys(specs).map((id) => ({
+        id,
+        tools: [],
+        online: false,
+        transport: specs[id].url ? 'HTTP' : 'stdio',
+        ...live.get(id),
+        failed: errors.has(id),
+      })),
+    })
+  })
+
+  /** Validate management writes before parsing any request body. */
+  function allowWrite(req, res, next) {
+    if (req.get('origin') !== origin || req.get('x-mv-mcp-center') !== 'local')
+      return res.status(403).json({})
+    if (starting) return res.status(503).json({ error: 'initializing' })
+    next()
+  }
+
+  admin.post('/exposure', allowWrite, jsonBody(MAX_SETTINGS_BYTES), (req, res) => {
+    const settings = exposureSchema.parse(req.body)
+    return serialize(async () => {
+      if (!isDeepStrictEqual(active, settings)) {
+        try {
+          await saveExposure(settingsPath, settings)
+        } catch {
+          return res.status(500).json({ error: '保存失败' })
+        }
+        active = settings
+        notify(true)
+      }
+      return res.json({ ok: true })
+    })
+  })
+
+  admin.post('/reload/:id', allowWrite, (req, res) => {
+    const { id } = req.params
+    if (req.path !== '/reload/' + id) return res.status(404).json({})
+    return serialize(async () => {
+      const fresh = (await config()).servers
+      if (!Object.hasOwn(fresh, id)) return res.status(404).json({})
+      const delta = await reload(id, fresh[id], AbortSignal.timeout(15000))
+      res.json(delta)
+    })
+  })
+
+  app.use('/api', admin)
+  app.use((_req, res) => res.status(404).json({}))
+  app.use(handleError)
+
+  const http = await new Promise((resolve, reject) => {
+    const server = app.listen(port, '127.0.0.1', (error) => {
+      if (error) return reject(error)
+      resolve(server)
+    })
+  })
   origin = 'http://127.0.0.1:' + http.address().port
   // Accept initialize immediately. Publish one settled snapshot for all initial readers.
   onListening?.(origin)

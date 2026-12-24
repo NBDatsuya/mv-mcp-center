@@ -55,21 +55,25 @@ export const exposureSchema = z.strictObject({
     .transform((names) => new Set(names)),
 })
 
-/** Keep explicit URLs independent of changes to the shared endpoint. */
-export function exposure(path) {
-  const match = path.match(/^([^?]+)\?preset=([a-z][a-z0-9-]{0,30})$/)
-  if (match) {
-    const profile = exposure(match[1])
-    return profile && { ...profile, preset: match[2] }
+const presetQuery = z.strictObject({ preset: server_name.optional() })
+const hybridPins = z.string().regex(/^[a-zA-Z0-9_.-]+(,[a-zA-Z0-9_.-]+)*$/)
+
+/** Validate Express parameters against the exact URL used to bind the session. */
+export function exposure(path, query, pins) {
+  // Preserve the single-argument API for callers outside Express.
+  if (query === undefined) {
+    const [pathname, search = ''] = path.split('?')
+    query = Object.fromEntries(new URLSearchParams(search))
+    if (pathname.startsWith('/mcp/hybrid/')) pins = pathname.split('/')[3]
   }
-  if (path === '/mcp') return { mode: 'global' }
-  if (path === '/mcp/router') return { mode: 'router' }
-  if (/^\/mcp\/hybrid\/[a-zA-Z0-9_.-]+(,[a-zA-Z0-9_.-]+)*$/.test(path)) {
-    return {
-      mode: 'hybrid',
-      pins: new Set(path.slice('/mcp/hybrid/'.length).split(',')),
-    }
-  }
+  const parsed = presetQuery.safeParse(query)
+  if (!parsed.success) return
+  const { preset } = parsed.data
+  const suffix = preset ? '?preset=' + preset : ''
+  if (path === '/mcp' + suffix) return { mode: 'global', ...parsed.data }
+  if (path === '/mcp/router' + suffix) return { mode: 'router', ...parsed.data }
+  if (path === '/mcp/hybrid/' + pins + suffix && hybridPins.safeParse(pins).success)
+    return { mode: 'hybrid', pins: new Set(pins.split(',')), ...parsed.data }
 }
 export function route(catalog, specs, { name, arguments: args }) {
   if (!Object.hasOwn(schemas, name))
