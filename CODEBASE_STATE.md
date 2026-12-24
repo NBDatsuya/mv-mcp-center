@@ -3,6 +3,7 @@
 ## 1. Directory Map
 
 - src/ contains the gateway, catalog and process entry point.
+- scripts/ deploys and uninstalls the Windows runtime. src/cli.js provides the global command.
 - frontend/ contains the Vue management UI. public/ provides the fallback UI. examples/ contains the clock fixture.
 - vendor/1mcp/ contains Apache-2.0 TypeScript modules exposed via #one-mcp and their provenance records.
 - test/ contains integration tests. work/ and local configuration are ignored.
@@ -15,6 +16,8 @@ Node.js 22.19+, ESM, MCP SDK 1.32.2, Zod 4, HTML, CSS and browser JavaScript. Th
 
 The process owns the catalog and serves HTTP on 127.0.0.1. MCP sessions share upstream connections. The browser can close while the process continues.
 
+On Windows, `pnpm run deploy` uses PowerShell 7, the installed Node.js and cached production dependencies. It builds the Vue UI, installs the CLI globally with npm and starts a per-user login task. The runtime under `%LOCALAPPDATA%\mv-mcp-center\runtime` uses the original project configuration. The task runs without a time limit and retries failures at one-minute intervals. Use `mv-mcp-center start|stop|restart|status|open`.
+
 ## 4. Routes
 
 | Route | Purpose |
@@ -22,9 +25,10 @@ The process owns the catalog and serves HTTP on 127.0.0.1. MCP sessions share up
 | GET / | Local management page |
 | GET /index.css and /app.js | Built Vue assets when frontend/dist/index.html exists at startup |
 | GET /ui.css and /ui.js | Fallback assets when the Vue build is absent |
-| GET /api/state | Service status, tools and session count |
+| GET /api/state | Service inventory, sessions, exposure mode and pins, and exposedCount for unfiltered /mcp |
+| POST /api/exposure | Save mode (router, native or hybrid) and pins for all /mcp sessions |
 | POST /api/reload/:id | Reload one entry from the local file |
-| /mcp | Stateful Streamable HTTP sessions |
+| /mcp | Stateful Streamable HTTP sessions following the global mode, initially router |
 | /mcp/router | Discover and call tools through list_servers, list_tools and call_tool |
 | /mcp/hybrid/:pins | Router tools plus comma-separated pinned tools |
 
@@ -44,6 +48,8 @@ The optional `glob` and `summary` flags default to false. With `limit` (1–5000
 ## 7. Stores
 
 The local JSON file persists registrations. Catalog, sessions and reload state are in memory.
+
+The gateway saves mode and pins in `work/<config filename>.exposure.json` beside the configuration directory's other work files. The Vue settings page keeps theme and sidebar preferences in the browser.
 
 ## 8. Permissions
 
@@ -65,6 +71,10 @@ The browser requests a named reload with a same-origin POST and x-mv-mcp-center 
 
 The UI polls every five seconds. Successful swaps notify MCP clients. A failed reload retains the last working connection.
 
+The exposure endpoint requires the same origin and header as reload. After an atomic save, existing /mcp sessions use the new mode for discovery and calls and receive a tool list change notification. Explicit router and hybrid URLs keep their own profiles.
+
 ## 13. Environment Variables
 
 MV_MCP_CENTER_PORT overrides port 3717. The ignored mv-mcp-center.local.json is initialized from mv-mcp-center.example.json.
+
+MV_MCP_CENTER_CONFIG selects an existing external file and disables example initialization. MV_MCP_CENTER_STOP_FILE lets the scheduled runtime receive a shutdown request from the CLI.
