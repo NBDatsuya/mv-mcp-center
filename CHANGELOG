@@ -1,0 +1,15 @@
+# Changelog
+
+> All notable changes to this project will be documented in this file.
+> 
+> The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+> 
+> Update this file before commit. The timestamp should be in this format：YYYY-MM-DD HH:MM
+
+## [Unreleased]
+
+### Added
+
+- 2026-12-24 12:41 — 多个客户端可通过同一个本地网关调用 stdio 和 HTTP 服务，选择原生、路由或混合入口，并按标签预设筛选服务。
+- 2026-12-24 12:41 — 管理台可查看服务状态和工具定义，按名称加载或重载配置中的服务。重载失败时保留可用连接。
+- 2026-12-24 12:41 — 可按需开启配置监听和 stdio 进程异常退出后的退避重连。两项默认关闭，重连不会重放工具调用。

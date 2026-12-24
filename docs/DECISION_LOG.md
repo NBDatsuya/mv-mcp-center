@@ -1,0 +1,7 @@
+# DECISION_LOG
+
+> Non-obvious trade-offs: dependency swaps, architecture changes, new tooling. Append a row per decision; never silently re-decide a past entry — raise it in chat first if a new approach contradicts one.
+
+| Date | Decision | Why | Alternatives considered |
+| 2026-12-24 | Audit only. No engine migration approved. The user requested one product combining the two projects. A custom engine was an assistant assumption. | 1MCP 0.41.0 (34440c8) already implements three meta-tools in src/core/capabilities/metaToolProvider.ts. Two-client clock tests reproduced interaction_capacity_exceeded on overlapping calls. Client-side serialization passed 20/20 per mode in the second run. Investigate bounded per-upstream scheduling before replacing infrastructure. | Compare a bundled 1MCP process with an API adapter, a fork, selective reuse of backendStdioSupervisor.ts, and the existing SDK gateway. MCP Router (7d6cd4e) separates process management from the Electron UI. No upstream code imported by this audit. |
+| 2026-12-24 | User approved selective reuse of 1MCP v0.41.0 (34440c8). Keep five TypeScript modules and the TagQuery interface under vendor/1mcp, including Apache-2.0 notices and ORIGIN.md. | Node 22.19 loads the barrel directly through #one-mcp. No new dependencies. Keep existing JavaScript backend and isolate tests. | Avoid converting upstream to JS or migrating the whole backend. OAuth, scoped permissions and session restoration remain outside this change. |
