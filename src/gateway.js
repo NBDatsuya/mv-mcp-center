@@ -2,7 +2,7 @@ import { createServer } from 'node:http'
 import { ConfigWatcher, TagQueryEvaluator } from '#one-mcp'
 import { isDeepStrictEqual } from 'node:util'
 import { existsSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { randomUUID } from 'node:crypto'
 import { Server } from '@modelcontextprotocol/sdk/server/index.js'
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js'
@@ -13,9 +13,33 @@ import {
   CallToolRequestSchema,
   isInitializeRequest,
 } from '@modelcontextprotocol/sdk/types.js'
-import { routerTools, exposure, route } from './router.js'
+import { routerTools, exposure, exposureSchema, route } from './router.js'
 import { Catalog, parse } from './catalog.js'
-import { dirname } from 'node:path'
+import { basename, dirname, join } from 'node:path'
+
+const MAX_SETTINGS_BYTES = 512 * 1024
+
+/** Keep a missing settings file equivalent to a fresh router installation. */
+async function readExposure(path) {
+  try {
+    return exposureSchema.parse(JSON.parse(await readFile(path, 'utf8')))
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error
+    return { mode: 'router', pins: new Set() }
+  }
+}
+
+/** Publish a complete settings file before switching any live sessions. */
+async function saveExposure(path, { mode, pins }) {
+  await mkdir(dirname(path), { recursive: true })
+  const temp = path + '.' + randomUUID()
+  try {
+    await writeFile(temp, JSON.stringify({ mode, pins: [...pins] }), { flag: 'wx' })
+    await rename(temp, path)
+  } finally {
+    await rm(temp, { force: true })
+  }
+}
 
 const built = existsSync(
   new URL('../frontend/dist/index.html', import.meta.url),
@@ -38,6 +62,8 @@ export async function gateway(
   { startupTimeoutMs = 15000, onListening } = {},
 ) {
   const ready = Promise.withResolvers()
+  const settingsPath = join(dirname(file), 'work', basename(file) + '.exposure.json')
+  let active = await readExposure(settingsPath)
   let starting = true
   const discovery = {
     initialized: 0,
@@ -114,16 +140,25 @@ export async function gateway(
       throw e
     }
   }
-  catalog.onChange = (id, spec) => {
-    if (spec) specs[id] = spec
-    if (starting) return
-    for (const { server, mode } of sessions.values())
-      if (mode !== 'router')
+  /** Notify only clients whose advertised list can change. */
+  function notify(globalOnly = false) {
+    for (const { server, mode } of sessions.values()) {
+      const affected = mode === 'global' ? globalOnly || active.mode !== 'router'
+        : !globalOnly && mode === 'hybrid'
+      if (affected)
         server.sendToolListChanged().catch(() => {
           discovery.notificationErrors++
         })
+    }
   }
-  function open(path, { mode, pins, preset }) {
+  catalog.onChange = (id, spec) => {
+    if (spec) specs[id] = spec
+    if (starting) return
+    notify()
+  }
+  function open(path, profile) {
+    const { mode, preset } = profile
+    const current = () => mode === 'global' ? active : profile
     const visible = (id) =>
       !preset ||
       (Object.hasOwn(presets, preset) &&
@@ -142,9 +177,10 @@ export async function gateway(
     })
     server.setRequestHandler(ListToolsRequestSchema, async () => {
       discovery.lists++
-      if (mode === 'router') return { tools: routerTools }
+      if (current().mode === 'router') return { tools: routerTools }
       if (starting) discovery.waited++
       await ready.promise
+      const { mode, pins } = current()
       const tools = catalog.list().filter((t) => visible(t.name.split('__')[0]))
       if (mode === 'hybrid')
         return {
@@ -165,6 +201,7 @@ export async function gateway(
     server.setRequestHandler(CallToolRequestSchema, async (req) => {
       try {
         await ready.promise
+        const { mode, pins } = current()
         if (
           mode === 'router' ||
           (mode === 'hybrid' && !pins.has(req.params.name))
@@ -225,6 +262,10 @@ export async function gateway(
           presets: Object.keys(presets),
           discovery,
           endpoint: origin + '/mcp',
+          exposure: { mode: active.mode, pins: [...active.pins] },
+          exposedCount: active.mode === 'native' ? catalog.list().length
+            : routerTools.length + (active.mode === 'hybrid'
+              ? catalog.list().filter((tool) => active.pins.has(tool.name)).length : 0),
           sessions: sessions.size,
           servers: Object.keys(specs).map((id) => ({
             id,
@@ -236,13 +277,35 @@ export async function gateway(
           })),
         })
       }
-      if (req.method === 'POST' && path.startsWith('/api/reload/')) {
+      if (req.method === 'POST' && (path === '/api/exposure' || path.startsWith('/api/reload/'))) {
         if (
           req.headers.origin !== origin ||
           req.headers['x-mv-mcp-center'] !== 'local'
         )
           return answer(403, {})
         if (starting) return answer(503, { error: 'initializing' })
+        if (path === '/api/exposure') {
+          const chunks = []
+          let bytes = 0
+          for await (const chunk of req) {
+            bytes += chunk.length
+            if (bytes > MAX_SETTINGS_BYTES) return answer(413, {})
+            chunks.push(chunk)
+          }
+          const next = exposureSchema.parse(JSON.parse(Buffer.concat(chunks).toString()))
+          return await serialize(async () => {
+            if (!isDeepStrictEqual(active, next)) {
+              try {
+                await saveExposure(settingsPath, next)
+              } catch {
+                return answer(500, { error: '保存失败' })
+              }
+              active = next
+              notify(true)
+            }
+            return answer(200, { ok: true })
+          })
+        }
         const id = path.slice('/api/reload/'.length)
         return await serialize(async () => {
           const fresh = (await config()).servers

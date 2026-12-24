@@ -6,6 +6,33 @@ import { resolve, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { gateway } from '../src/gateway.js'
+import { ToolListChangedNotificationSchema } from '@modelcontextprotocol/sdk/types.js'
+
+function change(origin, mode, pins = [], source = origin) {
+  return fetch(origin + '/api/exposure', {
+    method: 'POST',
+    headers: { origin: source, 'x-mv-mcp-center': 'local' },
+    body: JSON.stringify({ mode, pins }),
+  })
+}
+
+test('global settings survive restart without rewriting registrations', async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), 'mv-mode-'))
+  const file = join(dir, 'servers.json')
+  await writeFile(file, '{"servers":{}}')
+  let app = await gateway(file)
+  t.after(async () => {
+    await app.close()
+    await rm(dir, { recursive: true, force: true })
+  })
+  const settings = { mode: 'hybrid', pins: ['clock__now'] }
+  assert.equal((await change(app.origin, settings.mode, settings.pins)).status, 200)
+  await app.close()
+  app = await gateway(file)
+  const snapshot = await (await fetch(app.origin + '/api/state')).json()
+  assert.deepEqual(snapshot.exposure, settings)
+  assert.equal(snapshot.exposedCount, 3)
+})
 
 test('stable router, hot updates, policy and hybrid isolation', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'router-'))
@@ -40,6 +67,20 @@ test('stable router, hot updates, policy and hybrid isolation', async (t) => {
   const fixed = ['call_tool', 'list_servers', 'list_tools']
   assert.deepEqual(await names(r), fixed)
   assert.deepEqual(await names(h), [...fixed, 'clock__now'].sort())
+  assert.deepEqual(await names(n), fixed)
+  assert.equal((await change(app.origin, 'native', [], 'https://example.org')).status, 403)
+  assert.equal((await change(app.origin, 'hybrid', ['bad'])).status, 400)
+  assert.ok((await n.callTool({ name: 'clock__now', arguments: {} })).isError)
+  const changed = Promise.withResolvers()
+  n.setNotificationHandler(ToolListChangedNotificationSchema, async () => changed.resolve())
+  assert.equal((await change(app.origin, 'hybrid', ['clock__now'])).status, 200)
+  await Promise.race([changed.promise, new Promise((_, reject) =>
+    setTimeout(() => reject(Error('missing list change notification')), 5000).unref())])
+  assert.deepEqual(await names(n), await names(h))
+  assert.ok(!(await n.callTool({ name: 'clock__now', arguments: {} })).isError)
+  assert.equal((await (await fetch(app.origin + '/api/state')).json()).exposedCount, 4)
+  assert.equal((await change(app.origin, 'native')).status, 200)
+  assert.deepEqual(await names(r), fixed)
   assert.deepEqual(await names(n), ['clock__format', 'clock__now'])
   const call = (name, args = {}, c = r) => c.callTool({ name, arguments: args })
   assert.equal(

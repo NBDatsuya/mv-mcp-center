@@ -49,13 +49,20 @@ function result(data, isError = false) {
     structuredContent: data,
   }
 }
+export const exposureSchema = z.strictObject({
+  mode: z.enum(['router', 'native', 'hybrid']),
+  pins: z.array(z.string().max(64).regex(/^[a-z][a-z0-9-]{0,30}__[a-zA-Z0-9_.-]+$/))
+    .transform((names) => new Set(names)),
+})
+
+/** Keep explicit URLs independent of changes to the shared endpoint. */
 export function exposure(path) {
   const match = path.match(/^([^?]+)\?preset=([a-z][a-z0-9-]{0,30})$/)
   if (match) {
     const profile = exposure(match[1])
     return profile && { ...profile, preset: match[2] }
   }
-  if (path === '/mcp') return { mode: 'native' }
+  if (path === '/mcp') return { mode: 'global' }
   if (path === '/mcp/router') return { mode: 'router' }
   if (/^\/mcp\/hybrid\/[a-zA-Z0-9_.-]+(,[a-zA-Z0-9_.-]+)*$/.test(path)) {
     return {

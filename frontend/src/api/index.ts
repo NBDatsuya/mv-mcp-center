@@ -1,4 +1,12 @@
-import type { Snapshot, Changes } from '@/types'
+import type { Snapshot, Changes, Exposure } from '@/types'
+export async function saveExposure(settings: Exposure): Promise<void> {
+  const response = await fetch('/api/exposure', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-mv-mcp-center': 'local' },
+    body: JSON.stringify(settings),
+  })
+  if (!response.ok) throw Error('保存失败')
+}
 export async function state(): Promise<Snapshot> {
   const r = await fetch('/api/state')
   if (!r.ok) throw Error('网关不可用')

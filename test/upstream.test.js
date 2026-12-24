@@ -41,6 +41,7 @@ async function fixture(t, config) {
     return c
   }
   return {
+    origin: app.origin,
     save,
     connect,
     catalog: app.catalog,
@@ -53,13 +54,19 @@ test('preset applies to discovery and calls across live config changes', async (
     presets: { demo: 'local and readonly' },
     servers: { clock, other: { ...clock, tags: ['local'] } },
   }
-  const { save, connect, state, catalog } = await fixture(t, config)
+  const { save, connect, state, catalog, origin } = await fixture(t, config)
   const n = await connect('/mcp?preset=demo')
   const r = await connect('/mcp/router?preset=demo')
   const h = await connect('/mcp/hybrid/other__now?preset=demo')
   const names = async (c) =>
     (await c.listTools()).tools.map((x) => x.name).sort()
   await assert.rejects(connect('/mcp?preset=missing'))
+  assert.deepEqual(await names(n), await names(r))
+  assert.equal((await fetch(origin + '/api/exposure', {
+    method: 'POST',
+    headers: { origin, 'x-mv-mcp-center': 'local' },
+    body: JSON.stringify({ mode: 'native', pins: [] }),
+  })).status, 200)
   assert.deepEqual(await names(n), ['clock__format', 'clock__now'])
   assert.ok(!(await names(h)).includes('other__now'))
   assert.equal(

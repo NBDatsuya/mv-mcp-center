@@ -1,11 +1,17 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, writeFile, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { resolve, join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { gateway } from '../src/gateway.js'
+
+async function nativeSettings(dir, name) {
+  await mkdir(join(dir, 'work'), { recursive: true })
+  await writeFile(join(dir, 'work', name + '.exposure.json'),
+    JSON.stringify({ mode: 'native', pins: [] }))
+}
 
 test('two clients, isolated schema swap, rollback and HTTP upstream', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'mv-mcp-center-'))
@@ -17,6 +23,7 @@ test('two clients, isolated schema swap, rollback and HTTP upstream', async (t) 
   const save = (spec) =>
     writeFile(file, JSON.stringify({ servers: { a: spec, b: clock } }))
   await save(clock)
+  await nativeSettings(dir, 'test.json')
   const app = await gateway(file)
   const clients = []
   let relay
@@ -89,6 +96,7 @@ test('two clients, isolated schema swap, rollback and HTTP upstream', async (t) 
     second,
     JSON.stringify({ servers: { relay: { url: app.origin + '/mcp' } } }),
   )
+  await nativeSettings(dir, 'relay.json')
   relay = await gateway(second)
   assert.equal((await (await client(relay.origin)).listTools()).tools.length, 4)
 })
@@ -105,6 +113,7 @@ async function cold(t, servers, startupTimeoutMs = 5000) {
   const file = join(dir, 'test.json')
   await writeFile(file, JSON.stringify({ servers }))
   const listening = Promise.withResolvers()
+  await nativeSettings(dir, 'test.json')
   const running = gateway(file, 0, {
     startupTimeoutMs,
     onListening: listening.resolve,

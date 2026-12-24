@@ -1,41 +1,48 @@
 import { defineStore } from 'pinia'
-import { state, reload } from '@/api'
-import type { Snapshot } from '@/types'
+import { state, reload, saveExposure } from '@/api'
+import type { Snapshot, Exposure } from '@/types'
 export const preferences = defineStore('mv-preferences', {
   state: () => ({
     theme: 'system',
     compact: false,
-    mode: 'router',
-    pins: [] as string[],
   }),
   persist: {
     storage: localStorage,
-    pick: ['theme', 'compact', 'mode', 'pins'],
+    pick: ['theme', 'compact'],
   },
 })
 export const gateway = defineStore('gateway', {
   state: () => ({
-    data: { servers: [], sessions: 0, endpoint: '' } as Snapshot,
+    data: { servers: [], sessions: 0, endpoint: '', starting: true,
+      exposure: { mode: 'router', pins: [] }, exposedCount: 0 } as Snapshot,
+    saving: false,
+    exposureError: '',
     connected: false,
     busy: '',
     notice: '',
     seq: 0,
   }),
   getters: {
-    endpoint(s): string {
-      const p = preferences(),
-        url = s.data.endpoint
-      if (!url || p.mode === 'native') return url
-      if (p.mode === 'hybrid' && p.pins.length)
-        return url + '/hybrid/' + p.pins.join(',')
-      return url + '/router'
-    },
+    endpoint: (s) => s.data.endpoint,
     online: (s) => s.data.servers.filter((x) => x.online),
     tools(): number {
       return this.online.reduce((n, s) => n + s.tools.length, 0)
     },
   },
   actions: {
+    async setExposure(change: Partial<Exposure>) {
+      if (this.saving || !this.connected || this.data.starting) return
+      this.saving = true
+      this.exposureError = ''
+      try {
+        await saveExposure({ ...this.data.exposure, ...change })
+      } catch {
+        this.exposureError = '无法确认设置是否已保存，请检查网关状态。'
+      } finally {
+        await this.sync()
+        this.saving = false
+      }
+    },
     async sync() {
       const seq = ++this.seq
       try {

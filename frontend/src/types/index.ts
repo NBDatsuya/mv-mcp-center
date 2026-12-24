@@ -1,3 +1,7 @@
+export interface Exposure {
+  mode: 'router' | 'native' | 'hybrid'
+  pins: string[]
+}
 export interface Tool {
   name: string
   description?: string
@@ -13,6 +17,9 @@ export interface Service {
   tools: Tool[]
 }
 export interface Snapshot {
+  exposure: Exposure
+  exposedCount: number
+  starting: boolean
   servers: Service[]
   sessions: number
   endpoint: string
