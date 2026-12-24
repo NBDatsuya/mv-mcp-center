@@ -1,10 +1,14 @@
 # mv-mcp-center
 
+**Minimum Viable MCP Center**
+
 **Register once. Run one gateway. Use everywhere.**
 
 一次注册，一个网关，各端共享。
 
-mv-mcp-center 是一个本地 MCP 网关和管理台。多个客户端可以通过同一个入口调用工具，用户可以在浏览器中查看和重载已配置的服务。
+`mv-mcp-center` 中的 **MV** 取自 **Minimum Viable Product（MVP，最小可行产品）** 的前两个词。这个项目先解决多端重复配置的问题。无论同一台电脑上有几个 AI 客户端，每项 MCP 服务都只需在网关里配置一次。
+
+例如，把 `clock` 登记在本地网关里，再把两个客户端都接到 `http://127.0.0.1:3717/mcp`。它们就能共用同一个时钟服务。以后要改启动参数，只需改网关里的一份配置，再到管理台重载该服务。
 
 网关直接复用并适配了 [1MCP v0.41.0](https://github.com/1mcp-app/agent/tree/34440c802872f5f8bc3d6cb05c78e2a382b8ef09) 的 TypeScript 源码，用于进程恢复、配置监听和标签筛选。感谢 Zhipei Xu 和 1MCP 贡献者。各模块的原始路径和改动见[来源清单](./vendor/1mcp/ORIGIN.md)，相关代码沿用 [Apache-2.0](./vendor/1mcp/LICENSE)。管理台的交互设计参考了 MCP Router。
 
@@ -58,30 +62,32 @@ pnpm.cmd start
 [配置示例](./mv-mcp-center.example.json) 展示了以下选项。
 
 - 在启动前将顶层 `watchConfig` 设为 `true`，保存配置后网关会自动新增、替换或移除服务。配置解析失败时沿用上次配置。单个服务替换失败时保留其旧连接，其他服务仍可更新。仅对可信配置开启此功能，修改启动命令会触发本机执行。
-- stdio 服务可开启 `restartOnExit`（默认关闭）。连接成功后若进程退出，网关按 `restartDelay` 指定的毫秒数开始退避重连，达到 `maxRestarts` 后停止。不会重放工具调用。
+- stdio 服务的 `restartOnExit` 默认关闭。开启后，已连接的服务进程若意外退出，网关会尝试重新启动它。首次等待时间由 `restartDelay` 指定（毫秒），连续失败时逐步延长，最多尝试 `maxRestarts` 次。网关不会自动重试中断的工具调用。
 - 服务的 `tags` 配合顶层 `presets` 使用。示例中的 `/mcp/router?preset=demo` 只列出并调用同时具有 local 和 readonly 标签的服务。原生和混合入口也支持相同参数。客户端可直接访问无筛选入口，标签筛选不能用于授权。
 
 ## 下一步
 
-OAuth、客户端授权、会话恢复、配置迁移与 Windows 发行的实施顺序和验收条件见 [ROADMAP](./ROADMAP.md)。
+哪些模块已接入网关、哪些只通过了独立测试，以及授权、工具分页、配置迁移和发行计划，见 [ROADMAP.md](./ROADMAP.md)。
 
 ## 工程入口
 
 - src/catalog.js 负责上游连接、工具命名、转发和重载。
 - src/gateway.js 负责 HTTP 会话及管理页接口。
-- public/ 包含本机管理页。
+- `frontend/` 包含 Vue 管理台。没有前端构建产物时，网关使用 `public/` 下的管理页。
 - test/gateway.test.js 验证双客户端并发、错误回退、定义变更、HTTP 上游和跨来源请求限制。
 
 ## 致谢（Acknowledgements）
 
-感谢以下项目的作者和贡献者。
+NBDatsuya 负责工具整合与适配。感谢以下项目的作者和贡献者。
 
-- [1MCP](https://github.com/1mcp-app/agent) 提供了本项目直接移植的 stdio 进程恢复、配置监听、监听路径处理、标签查询解析与求值模块。版本为 v0.41.0，详见[源文件与改动清单](./vendor/1mcp/ORIGIN.md)。
-- [MCP Router](https://github.com/mcp-router/mcp-router) 为管理台的功能组织和交互设计提供了参考。NBDatsuya 参考其源码自行搭建了管理台。[MCP Router 许可条款](https://github.com/mcp-router/mcp-router/blob/main/LICENSE.md)
+- [1MCP](https://github.com/1mcp-app/agent) 提供了上文提到的网关模块，以及 OAuth 授权上下文、错误诊断和工具清单分页代码。后三项目前只通过了独立测试，尚未接入网关。
+- [MCP Router](https://github.com/mcp-router/mcp-router) 的源码为管理台的功能组织和交互设计提供了参考。[MCP Router 许可条款](https://github.com/mcp-router/mcp-router/blob/main/LICENSE.md)
 - [shadcn-vue](https://github.com/unovue/shadcn-vue) 提供了管理台使用的 Button、ScrollArea 和 ScrollBar 组件。[MIT 许可证](https://github.com/unovue/shadcn-vue/blob/dev/LICENSE)
 
 ## 许可证
 
-除 vendor/1mcp 外，NBDatsuya 的原创部分采用 [MIT + NO CLAUDE License（MITNC-1.0）](https://github.com/the-shop/mitnc)。该许可允许符合条件的第三方商用，对 Anthropic 等许可中列明的排除方设有限制。
+本项目的整合代码适用 [LICENSE](./LICENSE) 中的 MITNC-1.0 条款。上游代码和资源沿用各自的许可，MITNC-1.0 的附加限制不适用于这些材料。
 
-shadcn-vue 组件中的原始代码适用 MIT 许可。[vendor/1mcp](./vendor/1mcp) 下的代码及其改动适用 [Apache-2.0](./vendor/1mcp/LICENSE)，不受 MITNC 附加限制。完整条款见 [LICENSE](./LICENSE)。
+- 1MCP 移植代码、适配改动及[清单中标明的测试代码](./vendor/1mcp/ORIGIN.md)适用 [Apache-2.0](./vendor/1mcp/LICENSE)。
+- shadcn-vue 组件中的上游代码适用 [MIT 许可](./LICENSE)。
+- Inter 字体由 The Inter Project Authors 提供，适用 [SIL Open Font License 1.1](./frontend/public/fonts/Inter-LICENSE.txt)。

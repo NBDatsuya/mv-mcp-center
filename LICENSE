@@ -1,5 +1,11 @@
-Except for vendor/1mcp, original contributions by NBDatsuya are covered by
-MITNC-1.0 below. Its restrictions do not apply to upstream material.
+Minimum Viable MCP Center (mv-mcp-center)
+Tool integration and adaptation by NBDatsuya.
+
+The MITNC-1.0 terms below cover the project's integration code, subject
+to the third-party notices below. Upstream material retains its own
+licenses. MITNC-1.0 restrictions do not apply to that material.
+The Inter font is covered by the SIL Open Font License 1.1 in
+frontend/public/fonts/Inter-LICENSE.txt.
 
 MIT + NO CLAUDE License (MITNC-1.0)
 SPDX-License-Identifier: LicenseRef-MITNC-1.0
@@ -122,9 +128,11 @@ SOFTWARE.
 Copyright 2025 Zhipei Xu.
 
 The files in vendor/1mcp are distributed under the Apache License,
-Version 2.0, including MV MCP Center adaptations and the local barrel.
+Version 2.0, including project adaptations and the local barrel.
+The same license covers test/inspect-pagination.test.js and the
+1MCP-derived diagnostic tests marked in test/authorization.test.js.
 See vendor/1mcp/ORIGIN.md for upstream paths and modification notices.
-MITNC-1.0 restrictions do not apply to those files.
+MITNC-1.0 restrictions do not apply to this Apache-licensed material.
 
                                  Apache License
                            Version 2.0, January 2004
