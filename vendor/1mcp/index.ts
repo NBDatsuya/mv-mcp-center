@@ -7,3 +7,4 @@ export { TagQueryEvaluator } from './tagQueryEvaluator.ts'
 export type { TagQuery } from './presetTypes.ts'
 export const loadOAuthAuthority = () => import('./oauthAuthority.ts')
 export const loadOAuthDiagnostics = () => import('./oauthDiagnostics.ts')
+export const loadInspectPagination = () => import('./inspectPagination.ts')
