@@ -1,5 +1,9 @@
 # mv-mcp-center
 
+**Register once. Run one gateway. Use everywhere.**
+
+一次注册，一个网关，各端共享。
+
 mv-mcp-center 是一个本地 MCP 网关和管理台。多个客户端可以通过同一个入口调用工具，用户可以在浏览器中查看和重载已配置的服务。
 
 网关直接复用并适配了 [1MCP v0.41.0](https://github.com/1mcp-app/agent/tree/34440c802872f5f8bc3d6cb05c78e2a382b8ef09) 的 TypeScript 源码，用于进程恢复、配置监听和标签筛选。感谢 Zhipei Xu 和 1MCP 贡献者。各模块的原始路径和改动见[来源清单](./vendor/1mcp/ORIGIN.md)，相关代码沿用 [Apache-2.0](./vendor/1mcp/LICENSE)。管理台的交互设计参考了 MCP Router。
