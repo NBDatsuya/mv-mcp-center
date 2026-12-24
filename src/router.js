@@ -1,5 +1,10 @@
 import { z } from 'zod'
-import { createSearchMatcher, inspectArgumentCounts } from '#one-mcp'
+import {
+  createSearchMatcher,
+  inspectArgumentCounts,
+  InspectCursorError,
+  paginateInspectTools,
+} from '#one-mcp'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 
 const server_name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)
@@ -10,6 +15,8 @@ const schemas = {
     keyword: z.string().optional(),
     glob: z.boolean().optional(),
     summary: z.boolean().optional(),
+    limit: z.number().int().min(1).max(5000).optional(),
+    cursor: z.string().min(1).max(512).optional(),
   }),
   call_tool: z.strictObject({
     server_name,
@@ -21,7 +28,7 @@ const descriptions = {
   list_servers:
     'List current MCP servers with exact server_name, availability and tool counts. Use list_tools next.',
   list_tools:
-    'List tools for one server. keyword searches names and descriptions. glob=true matches a whole name or description with * and ?. summary=true returns only names and argument counts. Omit summary for schemas and annotations.',
+    'List tools for one server. keyword searches names and descriptions. glob=true matches a whole name or description with * and ?. summary=true returns names and argument counts only. Set limit for paging, then repeat the query with nextCursor as cursor. Omit summary for schemas and annotations.',
   call_tool:
     'Invoke one tool using its exact server_name, unprefixed server_service and params from list_tools. May change or delete data. Never retry a failed write automatically.',
 }
@@ -98,7 +105,9 @@ export function route(catalog, specs, { name, arguments: args }) {
       true,
     )
   if (name === 'list_tools') {
-    const { glob = false, summary = false } = parsed.data
+    const { glob = false, summary = false, limit, cursor } = parsed.data
+    if (cursor !== undefined && limit === undefined)
+      return result({ error: 'INVALID_PARAMS', hint: 'Include limit when using cursor.' }, true)
     const text = keyword?.trim() ?? ''
     if (glob && (!text || text.length > 256))
       return result({ error: 'INVALID_PARAMS', hint: 'Use a glob keyword of 1–256 characters.' }, true)
@@ -113,13 +122,26 @@ export function route(catalog, specs, { name, arguments: args }) {
       .filter((t) => glob
         ? matches(t.server_service) || (t.description != null && matches(t.description))
         : matches(t.server_service + ' ' + (t.description ?? '')))
-    return result({
-      server_name: id,
-      tools: summary ? tools.map((t) => ({
-        server_service: t.server_service,
-        ...inspectArgumentCounts(t),
-      })) : tools,
-    })
+    // Page full definitions so a schema change also invalidates summary cursors.
+    let page = { tools }
+    if (limit !== undefined) {
+      try {
+        page = paginateInspectTools(tools, {
+          limit,
+          cursor,
+          scope: { server: id, keyword: text, glob, summary },
+        })
+      } catch (error) {
+        if (!(error instanceof InspectCursorError)) throw error
+        return result({ error: 'INVALID_CURSOR', hint: 'Repeat the query without cursor.' }, true)
+      }
+    }
+    if (summary)
+      page.tools = page.tools.map((tool) => ({
+        server_service: tool.server_service,
+        ...inspectArgumentCounts(tool),
+      }))
+    return result({ server_name: id, ...page })
   }
   const tool = entry.tools.find((t) => t.name === id + '__' + method)
   const target = { server_name: id, server_service: method }

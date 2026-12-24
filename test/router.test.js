@@ -63,6 +63,24 @@ test('stable router, hot updates, policy and hybrid isolation', async (t) => {
     [{ server_service: 'now', requiredArgs: 0, optionalArgs: 0 }])
   assert.equal((await list({ keyword: '  ', glob: true })).error, 'INVALID_PARAMS')
   assert.equal((await list({ keyword: '?'.repeat(257), glob: true })).error, 'INVALID_PARAMS')
+  const query = { summary: true, limit: 1, keyword: '*', glob: true }
+  const first = await list(query)
+  assert.equal(first.totalTools, 2)
+  assert.equal(first.hasMore, true)
+  assert.equal(first.tools.length, 1)
+  const next = { ...query, cursor: first.nextCursor }
+  const last = await list(next, h)
+  assert.equal(last.hasMore, false)
+  assert.equal(last.nextCursor, undefined)
+  assert.deepEqual([...first.tools, ...last.tools], (await list({ summary: true })).tools)
+  const filtered = await list({ keyword: 'form', limit: 1 })
+  assert.equal(filtered.totalTools, 1)
+  assert.ok(filtered.tools[0].inputSchema.properties.iso)
+  assert.equal((await list({ keyword: 'missing', limit: 1 })).totalTools, 0)
+  for (const change of [{ cursor: 'bad' }, { keyword: '?*' }, { summary: false }])
+    assert.equal((await list({ ...next, ...change })).error, 'INVALID_CURSOR')
+  for (const limit of [0, 1.5, 5001, undefined])
+    assert.equal((await list({ ...next, limit })).error, 'INVALID_PARAMS')
   const target = { server_name: 'clock', server_service: 'format' }
   const bad = await call('call_tool', { ...target, params: {} })
   assert.equal(bad.structuredContent.error, 'INVALID_PARAMS')
@@ -101,6 +119,7 @@ test('stable router, hot updates, policy and hybrid isolation', async (t) => {
   }
   await save({ clock: newSpec })
   await reload('clock')
+  assert.equal((await list(next)).error, 'INVALID_CURSOR')
   const stale = await call('call_tool', {
     ...target,
     params: { iso: '2026-01-01T00:00:00Z' },
@@ -116,6 +135,7 @@ test('stable router, hot updates, policy and hybrid isolation', async (t) => {
   await save({ clock: { ...clock, allowedTools: ['format'] }, extra: clock })
   await reload('clock')
   await reload('extra')
+  assert.equal((await list({ ...next, server_name: 'extra' })).error, 'INVALID_CURSOR')
   assert.deepEqual(await names(r), fixed)
   assert.deepEqual(await names(h), fixed)
   assert.ok(!(await names(n)).includes('clock__now'))
