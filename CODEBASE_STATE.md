@@ -3,6 +3,7 @@
 ## 1. Directory Map
 
 - src/ contains the gateway, catalog and process entry point.
+- docs/readme/ contains English, Russian and Ijekavian Serbo-Croatian translations of the Chinese README.
 - scripts/ deploys and uninstalls the Windows runtime. src/cli.js provides the global command.
 - frontend/ contains the Vue management UI. public/ provides the fallback UI. examples/ contains the clock fixture.
 - vendor/1mcp/ contains Apache-2.0 TypeScript modules exposed via #one-mcp and their provenance records.
@@ -10,11 +11,13 @@
 
 ## 2. Tech Stack
 
-Node.js 22.19+, ESM, MCP SDK 1.32.2, Zod 4, HTML, CSS and browser JavaScript. The gateway and frontend share a pnpm 12.6.0 workspace. Use pnpm install --frozen-lockfile --ignore-scripts and pnpm test.
+Node.js 22.19+, ESM, Express 5.3.0, MCP SDK 1.32.2, Zod 4, HTML, CSS and browser JavaScript. The gateway and frontend share a pnpm 12.6.0 workspace. Use pnpm install --frozen-lockfile --ignore-scripts and pnpm test.
 
 ## 3. Architecture Overview
 
 The process owns the catalog and serves HTTP on 127.0.0.1. MCP sessions share upstream connections. The browser can close while the process continues.
+
+Express checks the host and origin before dispatching requests to separate MCP and management routers. The dashboard serves only the selected HTML entry point and its two assets. The MCP SDK handles streaming and session transport. Each session is bound to the original request URL, including any preset.
 
 On Windows, `pnpm run deploy` uses PowerShell 7, the installed Node.js and cached production dependencies. It builds the Vue UI, installs the CLI globally with npm and starts a per-user login task. The runtime under `%LOCALAPPDATA%\mv-mcp-center\runtime` uses the original project configuration. The task runs without a time limit and retries failures at one-minute intervals. Use `mv-mcp-center start|stop|restart|status|open`.
 
@@ -66,6 +69,8 @@ public/ui.css uses native CSS and a narrow viewport layout at 730px.
 ## 11. API Conventions
 
 The browser requests a named reload with a same-origin POST and x-mv-mcp-center header. The response lists added, changed and removed tools.
+
+JSON request bodies are limited to 512 KiB for exposure settings and 8 MiB for MCP POST requests. MCP GET and DELETE requests bypass JSON parsing.
 
 ## 12. State Management
 
