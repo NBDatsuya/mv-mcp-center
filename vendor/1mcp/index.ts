@@ -5,3 +5,4 @@ export { ConfigWatcher } from './configWatcher.ts'
 export { TagQueryParser } from './tagQueryParser.ts'
 export { TagQueryEvaluator } from './tagQueryEvaluator.ts'
 export type { TagQuery } from './presetTypes.ts'
+export const loadOAuthAuthority = () => import('./oauthAuthority.ts')
