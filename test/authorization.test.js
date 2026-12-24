@@ -1,8 +1,34 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { loadOAuthAuthority } from '#one-mcp'
+import { loadOAuthAuthority, loadOAuthDiagnostics } from '#one-mcp'
 
 const oauth = await loadOAuthAuthority()
+const diagnostics = await loadOAuthDiagnostics()
+
+// Adapted from 1MCP v0.41.0 src/auth/oauthDiagnostics.test.ts (Apache-2.0).
+// Copyright 2025 Zhipei Xu. Use node:test and the local authority helper.
+test('OAuth diagnostics expose known messages and bounded metadata status codes', () => {
+  const { oauthDiagnosticMessage, readOAuthDiagnostic, safeOAuthDiagnosticMessage } = diagnostics
+  assert.equal(safeOAuthDiagnosticMessage(oauth.oauthAuthorityError()), oauthDiagnosticMessage('authority_mismatch'))
+  for (const status of [400, 403, 404, 599]) {
+    const message = oauthDiagnosticMessage('metadata_http_error', status)
+    assert.equal(readOAuthDiagnostic(message).httpStatus, status)
+    assert.equal(safeOAuthDiagnosticMessage(new Error(message)), message)
+    assert.equal(safeOAuthDiagnosticMessage(message + ' extra'), undefined)
+  }
+  for (const status of [399, 600, 401.5]) {
+    assert.equal(readOAuthDiagnostic(oauthDiagnosticMessage('metadata_http_error', status)).httpStatus, undefined)
+  }
+  assert.doesNotMatch(oauthDiagnosticMessage('private_destination_blocked'), /privateNetworkOrigins/)
+})
+
+test('OAuth diagnostics ignore arbitrary provider text and never invoke message getters', () => {
+  let accessed = false
+  const error = { get message() { accessed = true; return 'unexpected' } }
+  assert.equal(diagnostics.safeOAuthDiagnosticMessage(error), undefined)
+  assert.equal(accessed, false)
+  assert.equal(diagnostics.safeOAuthDiagnosticMessage(new Error('unknown provider text')), undefined)
+})
 const context = {
   owner: 'test-owner',
   source: 'example',
