@@ -1,0 +1,120 @@
+<script setup lang="ts">
+import { onUnmounted, watchEffect } from 'vue'
+import { usePreferredDark } from '@vueuse/core'
+import { PanelLeft, ChevronRight, Monitor, Sun, Moon } from 'lucide-vue-next'
+import { Button, ScrollArea } from '@/components/ui'
+import { sections } from '@/router'
+import { gateway, preferences } from '@/stores'
+const store = gateway(),
+  pref = preferences(),
+  dark = usePreferredDark()
+watchEffect(() =>
+  document.documentElement.classList.toggle(
+    'dark',
+    pref.theme === 'dark' || (pref.theme === 'system' && dark.value),
+  ),
+)
+void store.sync()
+const timer = setInterval(() => store.sync(), 5000)
+onUnmounted(() => clearInterval(timer))
+</script>
+<template>
+  <div class="flex h-dvh text-sm">
+    <aside
+      :class="[
+        'flex shrink-0 flex-col border-r bg-sidebar p-3 max-sm:w-14 max-sm:p-1.5',
+        pref.compact ? 'w-16' : 'w-60',
+      ]"
+    >
+      <div
+        class="mb-8 flex h-12 items-center gap-2.5 px-1 font-semibold tracking-tight"
+      >
+        <svg class="size-8 shrink-0" viewBox="0 0 32 32" aria-label="MV">
+          <rect width="32" height="32" rx="9" fill="#087c66" />
+          <path
+            d="M6 22V10l5 7 5-7 5 12 5-12"
+            stroke="white"
+            stroke-width="2.6"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+            fill="none"
+          />
+        </svg>
+        <span v-if="!pref.compact" class="max-sm:hidden text-base"
+          >MV MCP Center</span
+        >
+      </div>
+      <nav class="flex flex-col gap-1">
+        <RouterLink
+          v-for="s in sections"
+          :key="s.path"
+          :to="s.path"
+          :title="s.label"
+          :aria-label="s.label"
+          class="flex h-10 items-center gap-3 rounded-lg px-2.5 text-muted-foreground hover:bg-muted"
+        >
+          <component :is="s.icon" class="size-[18px] shrink-0" /><template
+            v-if="!pref.compact"
+            ><span class="max-sm:hidden">{{ s.label }}</span>
+            <small
+              v-if="s.path === '/servers' || s.path === '/tools'"
+              class="ml-auto tabular-nums max-sm:hidden"
+              >{{
+                s.path === '/servers' ? store.data.servers.length : store.tools
+              }}</small
+            ></template
+          >
+        </RouterLink>
+      </nav>
+      <div
+        class="mt-auto border-t px-2 pt-4 pb-2 text-xs text-muted-foreground"
+      >
+        <div class="flex items-center gap-2">
+          <Monitor class="size-4 shrink-0" /><span
+            v-if="!pref.compact"
+            class="max-sm:hidden"
+            >本地网关 · v0.1.0</span
+          >
+        </div>
+      </div>
+    </aside>
+    <div class="flex min-w-0 flex-1 flex-col">
+      <header
+        class="flex h-14 shrink-0 items-center gap-3 border-b px-4 sm:px-6"
+      >
+        <Button
+          variant="ghost"
+          size="icon"
+          class="max-sm:hidden"
+          aria-label="折叠侧栏"
+          @click="pref.compact = !pref.compact"
+          ><PanelLeft
+        /></Button>
+        <span class="text-muted-foreground max-sm:hidden">工作区</span
+        ><ChevronRight class="size-3 text-muted-foreground max-sm:hidden" />
+        {{ sections.find((s) => s.path === $route.path)?.label }}
+        <span class="ml-auto flex items-center gap-2 text-xs"
+          ><i
+            class="size-2 rounded-full"
+            :class="store.connected ? 'bg-emerald-500' : 'bg-amber-500'"
+          />{{ store.connected ? '网关在线' : '连接中断' }}</span
+        >
+        <Button
+          variant="ghost"
+          size="icon"
+          aria-label="切换明暗主题"
+          @click="
+            pref.theme =
+              pref.theme === 'dark' || (pref.theme === 'system' && dark)
+                ? 'light'
+                : 'dark'
+          "
+          ><Moon class="dark:hidden" /><Sun class="hidden dark:block"
+        /></Button>
+      </header>
+      <ScrollArea class="min-h-0 flex-1" type="auto"
+        ><main class="mx-auto max-w-6xl p-4 sm:p-9"><RouterView /></main
+      ></ScrollArea>
+    </div>
+  </div>
+</template>

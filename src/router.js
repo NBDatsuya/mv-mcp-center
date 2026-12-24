@@ -1,0 +1,146 @@
+import { z } from 'zod'
+import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
+
+const server_name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)
+const schemas = {
+  list_servers: z.strictObject({}),
+  list_tools: z.strictObject({ server_name, keyword: z.string().optional() }),
+  call_tool: z.strictObject({
+    server_name,
+    server_service: z.string().min(1).max(64),
+    params: z.record(z.string(), z.unknown()).default({}),
+  }),
+}
+const descriptions = {
+  list_servers:
+    'List current MCP servers with exact server_name, availability and tool counts. Use list_tools next.',
+  list_tools:
+    'Discover current tools, server_service names, annotations and input schemas for one server. Optional keyword filters names and descriptions. Refresh after changes.',
+  call_tool:
+    'Invoke one tool using its exact server_name, unprefixed server_service and params from list_tools. May change or delete data. Never retry a failed write automatically.',
+}
+export const routerTools = Object.entries(schemas).map(([name, schema]) => ({
+  name,
+  description: descriptions[name],
+  inputSchema: z.toJSONSchema(schema, { io: 'input', target: 'draft-7' }),
+  annotations:
+    name === 'call_tool'
+      ? { readOnlyHint: false, destructiveHint: true }
+      : { readOnlyHint: true },
+}))
+const validators = new WeakMap()
+function result(data, isError = false) {
+  return {
+    isError,
+    content: [{ type: 'text', text: JSON.stringify(data) }],
+    structuredContent: data,
+  }
+}
+export function exposure(path) {
+  const match = path.match(/^([^?]+)\?preset=([a-z][a-z0-9-]{0,30})$/)
+  if (match) {
+    const profile = exposure(match[1])
+    return profile && { ...profile, preset: match[2] }
+  }
+  if (path === '/mcp') return { mode: 'native' }
+  if (path === '/mcp/router') return { mode: 'router' }
+  if (/^\/mcp\/hybrid\/[a-zA-Z0-9_.-]+(,[a-zA-Z0-9_.-]+)*$/.test(path)) {
+    return {
+      mode: 'hybrid',
+      pins: new Set(path.slice('/mcp/hybrid/'.length).split(',')),
+    }
+  }
+}
+export function route(catalog, specs, { name, arguments: args }) {
+  if (!Object.hasOwn(schemas, name))
+    return result({ error: 'UNKNOWN_TOOL' }, true)
+  const parsed = schemas[name].safeParse(args ?? {})
+  if (!parsed.success)
+    return result(
+      {
+        error: 'INVALID_PARAMS',
+        current_schema: routerTools.find((t) => t.name === name).inputSchema,
+      },
+      true,
+    )
+  if (name === 'list_servers') {
+    return result({
+      servers: Object.keys(specs).map((id) => {
+        const entry = catalog.entries.get(id)
+        return {
+          server_name: id,
+          description: specs[id].description ?? '',
+          status: entry?.online ? 'online' : 'offline',
+          tools: entry?.online ? entry.tools.length : 0,
+        }
+      }),
+    })
+  }
+  const {
+    server_name: id,
+    server_service: method,
+    params,
+    keyword,
+  } = parsed.data
+  const entry = Object.hasOwn(specs, id) ? catalog.entries.get(id) : undefined
+  if (!entry?.online)
+    return result(
+      {
+        error: Object.hasOwn(specs, id) ? 'SERVER_OFFLINE' : 'UNKNOWN_SERVER',
+        server_name: id,
+      },
+      true,
+    )
+  if (name === 'list_tools') {
+    const text = keyword?.trim().toLowerCase() ?? ''
+    const tools = entry.tools
+      .map(({ name, description, inputSchema, annotations }) => ({
+        server_service: name.slice(id.length + 2),
+        description,
+        inputSchema,
+        annotations,
+      }))
+      .filter((t) =>
+        (t.server_service + ' ' + (t.description ?? ''))
+          .toLowerCase()
+          .includes(text),
+      )
+    return result({ server_name: id, tools })
+  }
+  const tool = entry.tools.find((t) => t.name === id + '__' + method)
+  const target = { server_name: id, server_service: method }
+  if (!tool)
+    return result(
+      { error: 'UNKNOWN_SERVICE', ...target, hint: 'Run list_tools again.' },
+      true,
+    )
+  try {
+    // Cache per definition, never across catalog replacements (even with identical $id).
+    if (!validators.has(tool))
+      validators.set(
+        tool,
+        new AjvJsonSchemaValidator().getValidator(tool.inputSchema),
+      )
+    const check = validators.get(tool)(params)
+    if (!check.valid)
+      return result(
+        {
+          error: 'INVALID_PARAMS',
+          ...target,
+          message: check.errorMessage,
+          current_schema: tool.inputSchema,
+        },
+        true,
+      )
+  } catch {
+    return result(
+      {
+        error: 'UNSUPPORTED_SCHEMA',
+        ...target,
+        current_schema: tool.inputSchema,
+      },
+      true,
+    )
+  }
+  return catalog.call({ name: tool.name, arguments: params })
+}

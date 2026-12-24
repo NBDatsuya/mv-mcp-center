@@ -1,0 +1,5 @@
+node_modules/
+mv-mcp-center.local.json
+*.log
+work/
+frontend/dist/

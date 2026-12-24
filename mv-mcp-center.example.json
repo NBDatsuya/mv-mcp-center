@@ -1,0 +1,14 @@
+{
+  "watchConfig": false,
+  "presets": {"demo": "local and readonly"},
+  "servers": {
+    "clock": {
+      "command": "node",
+      "args": ["examples/clock.js"],
+      "tags": ["local", "readonly"],
+      "restartOnExit": true,
+      "maxRestarts": 5,
+      "restartDelay": 1000
+    }
+  }
+}

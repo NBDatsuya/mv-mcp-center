@@ -1,0 +1,22 @@
+{
+  "name": "mv-mcp-center",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@12.6.0",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "module",
+  "imports": { "#one-mcp": "./vendor/1mcp/index.ts" },
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "start": "node src/main.js",
+    "test": "node --test test/*.test.js",
+    "build": "pnpm --dir frontend run build",
+    "setup:ui": "pnpm install --frozen-lockfile --ignore-scripts"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "zod": "^4.0.0"
+  }
+}

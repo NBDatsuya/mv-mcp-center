@@ -1,0 +1,7 @@
+// SPDX-License-Identifier: Apache-2.0
+// Local barrel for the adapted 1MCP modules. See ORIGIN.md.
+export { BackendStdioSupervisor } from './backendStdioSupervisor.ts'
+export { ConfigWatcher } from './configWatcher.ts'
+export { TagQueryParser } from './tagQueryParser.ts'
+export { TagQueryEvaluator } from './tagQueryEvaluator.ts'
+export type { TagQuery } from './presetTypes.ts'
