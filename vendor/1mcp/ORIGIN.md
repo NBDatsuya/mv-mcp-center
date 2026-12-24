@@ -13,6 +13,7 @@ Copyright 2025 Zhipei Xu. [Apache License 2.0](LICENSE). Upstream [1mcp-app/agen
 | oauthAuthority.ts | [src/auth/oauthAuthority.ts](https://github.com/1mcp-app/agent/blob/34440c802872f5f8bc3d6cb05c78e2a382b8ef09/src/auth/oauthAuthority.ts) | Expanded the error constructor parameter property for Node 22 type stripping. Loaded on demand via loadOAuthAuthority. No gateway authentication is enabled. |
 | oauthDiagnostics.ts | [src/auth/oauthDiagnostics.ts](https://github.com/1mcp-app/agent/blob/34440c802872f5f8bc3d6cb05c78e2a382b8ef09/src/auth/oauthDiagnostics.ts) | Replaced guidance for a private-network setting that this gateway does not support. |
 | inspectPagination.ts | [src/core/capabilities/inspectPagination.ts](https://github.com/1mcp-app/agent/blob/34440c802872f5f8bc3d6cb05c78e2a382b8ef09/src/core/capabilities/inspectPagination.ts) | Included the 1–5000 limit check from the [inspect command](https://github.com/1mcp-app/agent/blob/34440c802872f5f8bc3d6cb05c78e2a382b8ef09/src/commands/inspect/inspect.ts#L187) and removed a CLI flag from the error message. |
+| inspectSearch.ts | [src/core/capabilities/inspectSearch.ts](https://github.com/1mcp-app/agent/blob/34440c802872f5f8bc3d6cb05c78e2a382b8ef09/src/core/capabilities/inspectSearch.ts) | Exported the wildcard matcher and extracted the top-level argument counts using the SDK Tool type. MV supplies server selection, tool names, ordering and response fields. |
 
 ## Adapted tests outside this directory
 

@@ -37,6 +37,10 @@ The Vue UI lives under frontend/src/. The fallback uses public/index.html and pu
 src/main.js handles startup and shutdown. src/gateway.js manages HTTP and MCP sessions. src/catalog.js connects stdio and HTTP backends.
 src/router.js selects the exposure mode and dispatches router calls. All three modes support optional tag presets for discovery and calls. Presets do not enforce authorization.
 
+Router and hybrid sessions share `list_tools`. It resolves the visible server before searching, then pages the filtered definitions before optionally reducing them to argument counts. The 1MCP helpers are exposed through `#one-mcp`. The native `tools/list` handler is independent.
+
+The optional `glob` and `summary` flags default to false. With `limit` (1–5000), the response adds `totalTools`, `hasMore` and, when applicable, `nextCursor`. A continuation requires `limit` and `cursor`. A changed server, trimmed keyword, search mode, summary mode or matching inventory invalidates the cursor. Clients receiving `INVALID_CURSOR` restart without it.
+
 ## 7. Stores
 
 The local JSON file persists registrations. Catalog, sessions and reload state are in memory.

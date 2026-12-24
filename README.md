@@ -45,6 +45,27 @@ pnpm.cmd start
 
 示例中的 local 需要用户自行提供上游。stdio 支持 command、args、cwd。HTTP 上游需自行启动。不要指向 mv-mcp-center 自己，也不要把包含相同写入工具的两套网关同时接入日常会话。
 
+## 查找工具
+
+连接 `/mcp/router` 或混合入口（例如 `/mcp/hybrid/clock__now`），调用 `list_servers` 查看服务名，再调用 `list_tools`。只传 `server_name` 时，网关仍返回该服务全部可见工具的完整定义。
+
+想先看有哪些工具，可以给 `list_tools` 传以下参数。
+
+```json
+{"server_name":"clock","summary":true,"limit":1}
+```
+
+示例服务有两个工具。第一页返回一项，`totalTools` 为 2。若 `hasMore` 为真，保留原参数，把返回的 `nextCursor` 作为 `cursor` 传给下一次调用。收到 `INVALID_CURSOR` 时去掉游标，从第一页重新查。页大小 `limit` 为 1 到 5000 的整数，使用游标时必须提供。
+
+| 想查什么 | 在 `server_name` 之外传入的参数 |
+| --- | --- |
+| 名称或描述包含 `iso` 的工具，忽略大小写 | `"keyword":"iso"` |
+| 名称或描述以 `for` 开头的工具 | `"keyword":"for*","glob":true` |
+| 只看工具名、必填和可选参数数量 | `"summary":true` |
+| 查看 `format` 的完整参数定义 | `"keyword":"format"`，省略 `summary` |
+
+通配符模式匹配完整名称或整段描述。去除首尾空白后，模式长度为 1 到 256 个 UTF-16 代码单元。`*` 匹配任意数量的字符，`?` 匹配一个字符。摘要中的 `requiredArgs` 和 `optionalArgs` 只统计顶层字段。上述选项只影响路由工具 `list_tools`，原生 `tools/list` 保持原有行为。
+
 ## 单服务更新
 
 点击重载会启动候选连接，读取所有分页的工具定义，对比新增、删除与变化的工具。候选可用才切换，旧连接等待进行中的调用结束。失败保留原连接。客户端可接收 tools/list_changed，缓存旧参数的客户端可能仍需重连。
@@ -80,7 +101,7 @@ pnpm.cmd start
 
 NBDatsuya 负责工具整合与适配。感谢以下项目的作者和贡献者。
 
-- [1MCP](https://github.com/1mcp-app/agent) 提供了上文提到的网关模块，以及 OAuth 授权上下文、错误诊断和工具清单分页代码。后三项目前只通过了独立测试，尚未接入网关。
+- [1MCP](https://github.com/1mcp-app/agent) 还提供了工具搜索、参数计数和清单分页的实现，已用于 `list_tools`。OAuth 授权上下文和错误诊断目前只通过了独立测试，尚未接入网关。
 - [MCP Router](https://github.com/mcp-router/mcp-router) 的源码为管理台的功能组织和交互设计提供了参考。[MCP Router 许可条款](https://github.com/mcp-router/mcp-router/blob/main/LICENSE.md)
 - [shadcn-vue](https://github.com/unovue/shadcn-vue) 提供了管理台使用的 Button、ScrollArea 和 ScrollBar 组件。[MIT 许可证](https://github.com/unovue/shadcn-vue/blob/dev/LICENSE)
 
