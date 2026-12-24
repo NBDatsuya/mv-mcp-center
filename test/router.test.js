@@ -51,6 +51,18 @@ test('stable router, hot updates, policy and hybrid isolation', async (t) => {
       .structuredContent.tools[0].server_service,
     'format',
   )
+  const list = async (options = {}, client = r) =>
+    (await call('list_tools', { server_name: 'clock', ...options }, client)).structuredContent
+  const full = await list()
+  assert.deepEqual(Object.keys(full).sort(), ['server_name', 'tools'])
+  assert.ok(full.tools.every((tool) => tool.inputSchema && tool.annotations))
+  assert.deepEqual((await list({ keyword: 'F?r*' })).tools, [])
+  assert.deepEqual((await list({ keyword: 'F?r*', glob: true, summary: true }, h)).tools,
+    [{ server_service: 'format', requiredArgs: 1, optionalArgs: 1 }])
+  assert.deepEqual((await list({ keyword: '*utc*', glob: true, summary: true })).tools,
+    [{ server_service: 'now', requiredArgs: 0, optionalArgs: 0 }])
+  assert.equal((await list({ keyword: '  ', glob: true })).error, 'INVALID_PARAMS')
+  assert.equal((await list({ keyword: '?'.repeat(257), glob: true })).error, 'INVALID_PARAMS')
   const target = { server_name: 'clock', server_service: 'format' }
   const bad = await call('call_tool', { ...target, params: {} })
   assert.equal(bad.structuredContent.error, 'INVALID_PARAMS')
@@ -107,6 +119,8 @@ test('stable router, hot updates, policy and hybrid isolation', async (t) => {
   assert.deepEqual(await names(r), fixed)
   assert.deepEqual(await names(h), fixed)
   assert.ok(!(await names(n)).includes('clock__now'))
+  assert.deepEqual((await list({ keyword: '*', glob: true, summary: true })).tools
+    .map((tool) => tool.server_service), ['format'])
   assert.equal(
     (
       await call('call_tool', {

@@ -1,10 +1,16 @@
 import { z } from 'zod'
+import { createSearchMatcher, inspectArgumentCounts } from '#one-mcp'
 import { AjvJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/ajv'
 
 const server_name = z.string().regex(/^[a-z][a-z0-9-]{0,30}$/)
 const schemas = {
   list_servers: z.strictObject({}),
-  list_tools: z.strictObject({ server_name, keyword: z.string().optional() }),
+  list_tools: z.strictObject({
+    server_name,
+    keyword: z.string().optional(),
+    glob: z.boolean().optional(),
+    summary: z.boolean().optional(),
+  }),
   call_tool: z.strictObject({
     server_name,
     server_service: z.string().min(1).max(64),
@@ -15,7 +21,7 @@ const descriptions = {
   list_servers:
     'List current MCP servers with exact server_name, availability and tool counts. Use list_tools next.',
   list_tools:
-    'Discover current tools, server_service names, annotations and input schemas for one server. Optional keyword filters names and descriptions. Refresh after changes.',
+    'List tools for one server. keyword searches names and descriptions. glob=true matches a whole name or description with * and ?. summary=true returns only names and argument counts. Omit summary for schemas and annotations.',
   call_tool:
     'Invoke one tool using its exact server_name, unprefixed server_service and params from list_tools. May change or delete data. Never retry a failed write automatically.',
 }
@@ -92,7 +98,11 @@ export function route(catalog, specs, { name, arguments: args }) {
       true,
     )
   if (name === 'list_tools') {
-    const text = keyword?.trim().toLowerCase() ?? ''
+    const { glob = false, summary = false } = parsed.data
+    const text = keyword?.trim() ?? ''
+    if (glob && (!text || text.length > 256))
+      return result({ error: 'INVALID_PARAMS', hint: 'Use a glob keyword of 1–256 characters.' }, true)
+    const matches = createSearchMatcher(text, glob)
     const tools = entry.tools
       .map(({ name, description, inputSchema, annotations }) => ({
         server_service: name.slice(id.length + 2),
@@ -100,12 +110,16 @@ export function route(catalog, specs, { name, arguments: args }) {
         inputSchema,
         annotations,
       }))
-      .filter((t) =>
-        (t.server_service + ' ' + (t.description ?? ''))
-          .toLowerCase()
-          .includes(text),
-      )
-    return result({ server_name: id, tools })
+      .filter((t) => glob
+        ? matches(t.server_service) || (t.description != null && matches(t.description))
+        : matches(t.server_service + ' ' + (t.description ?? '')))
+    return result({
+      server_name: id,
+      tools: summary ? tools.map((t) => ({
+        server_service: t.server_service,
+        ...inspectArgumentCounts(t),
+      })) : tools,
+    })
   }
   const tool = entry.tools.find((t) => t.name === id + '__' + method)
   const target = { server_name: id, server_service: method }
