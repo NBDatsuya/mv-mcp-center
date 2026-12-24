@@ -29,7 +29,7 @@ onUnmounted(() => clearInterval(timer))
       <div
         class="mb-8 flex h-12 items-center gap-2.5 px-1 font-semibold tracking-tight"
       >
-        <svg class="size-8 shrink-0" viewBox="0 0 32 32" aria-label="MV">
+        <svg class="size-8 shrink-0" viewBox="0 0 32 32" aria-hidden="true">
           <rect width="32" height="32" rx="9" fill="#087c66" />
           <path
             d="M6 22V10l5 7 5-7 5 12 5-12"
@@ -40,9 +40,9 @@ onUnmounted(() => clearInterval(timer))
             fill="none"
           />
         </svg>
-        <span v-if="!pref.compact" class="max-sm:hidden text-base"
-          >MV MCP Center</span
-        >
+        <span :class="pref.compact ? 'sr-only' : 'max-sm:sr-only text-base leading-tight'">
+          Minimum Viable <span class="block">MCP Center</span>
+        </span>
       </div>
       <nav class="flex flex-col gap-1">
         <RouterLink

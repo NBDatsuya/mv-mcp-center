@@ -81,7 +81,11 @@ export class Catalog {
     if (this.busy.has(id)) throw Error('服务正在刷新')
     this.busy.add(id)
     const old = this.entries.get(id)
-    const client = new Client({ name: 'mv-mcp-center', version: '0.1.0' })
+    const client = new Client({
+      name: 'mv-mcp-center',
+      title: 'Minimum Viable MCP Center',
+      version: '0.1.0',
+    })
     const next = {
       client,
       tags: spec.tags,

@@ -12,7 +12,7 @@ try {
   if (e.code !== 'EEXIST') throw e
 }
 const app = await gateway(file, Number(process.env.MV_MCP_CENTER_PORT || 3717))
-console.log('mv-mcp-center', app.origin, app.catalog.list().length, 'tools')
+console.log('Minimum Viable MCP Center', app.origin, app.catalog.list().length, 'tools')
 for (const signal of ['SIGINT', 'SIGTERM'])
   process.once(signal, async () => {
     await app.close()

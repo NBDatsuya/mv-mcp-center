@@ -53,12 +53,14 @@ nav button {
   height: 72px;
 }
 .brand {
-  font-size: 25px;
-  letter-spacing: -1px;
+  font-size: 20px;
+  line-height: 1.15;
+  letter-spacing: -0.4px;
   gap: 7px;
 }
 .brand svg {
   width: 35px;
+  flex-shrink: 0;
 }
 .version,
 code,
@@ -296,9 +298,13 @@ dialog input {
     width: 100%;
   }
   .brand {
-    font-size: 22px;
+    font-size: 15px;
+  }
+  .brand span span {
+    display: block;
   }
   .bar button {
+    white-space: nowrap;
     padding: 8px;
   }
 }

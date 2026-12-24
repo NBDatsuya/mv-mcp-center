@@ -130,7 +130,7 @@ export async function gateway(
         Object.hasOwn(specs, id) &&
         TagQueryEvaluator.evaluate(presets[preset], specs[id].tags))
     const server = new Server(
-      { name: 'mv-mcp-center', version: '0.1.0' },
+      { name: 'mv-mcp-center', title: 'Minimum Viable MCP Center', version: '0.1.0' },
       { capabilities: { tools: { listChanged: mode !== 'router' } } },
     )
     const transport = new StreamableHTTPServerTransport({
