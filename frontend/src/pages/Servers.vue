@@ -9,6 +9,7 @@ import {
   Globe,
   X,
   Cable,
+  Trash2,
 } from 'lucide-vue-next'
 import { Button, ScrollArea } from '@/components/ui'
 import { ToolList, Endpoint } from '@/components/common'
@@ -19,7 +20,10 @@ const g = gateway(),
   expanded = ref(''),
   dialog = ref<HTMLDialogElement>(),
   id = ref(''),
+  url = ref(''),
+  action = ref<'register' | 'existing' | 'remove'>('register'),
   error = ref('')
+const locked = computed(() => !!g.busy || !g.connected || g.data.starting)
 const list = computed(() =>
   g.data.servers.filter(
     (s) =>
@@ -28,14 +32,15 @@ const list = computed(() =>
         (s.online ? '在线' : '离线') === filter.value),
   ),
 )
-async function load(name: string, adding = false) {
+async function load(name: string, adding = false): Promise<void> {
   error.value = ''
   if (adding && g.data.servers.some((s) => s.id === name)) {
     error.value = '此服务已经注册，请直接重载。'
     return
   }
   try {
-    await g.load(name)
+    if (!adding || action.value === 'existing') await g.load(name)
+    else await g.changeService(name, { id: name, url: url.value })
     if (adding) {
       q.value = ''
       filter.value = '全部'
@@ -46,10 +51,26 @@ async function load(name: string, adding = false) {
     error.value = e instanceof Error ? e.message : '加载失败'
   }
 }
-function openRegistration() {
+function openRegistration(name = ''): void {
   error.value = ''
-  id.value = ''
+  action.value = name ? 'remove' : 'register'
+  id.value = name
+  url.value = ''
   dialog.value?.showModal()
+}
+
+/** Only unregister the service named in the confirmation dialog. */
+async function submit(): Promise<void> {
+  if (locked.value) return
+  if (action.value !== 'remove') return load(id.value, true)
+  error.value = ''
+  try {
+    await g.changeService(id.value)
+    if (expanded.value === id.value) expanded.value = ''
+    dialog.value?.close()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '注销失败'
+  }
 }
 </script>
 <template>
@@ -61,7 +82,8 @@ function openRegistration() {
       </p>
     </div>
     <Button
-      @click="openRegistration"
+      :disabled="locked"
+      @click="openRegistration()"
       ><Plus />注册服务</Button
     >
   </div>
@@ -136,13 +158,22 @@ function openRegistration() {
         <Button
           size="sm"
           variant="outline"
-          :disabled="!!g.busy || !g.connected"
+          :disabled="locked"
           @click="load(s.id)"
           :aria-label="'重载 ' + s.id"
           ><RefreshCw :class="{ 'animate-spin': g.busy === s.id }" /><span
             class="max-sm:hidden"
             >重载</span
           ></Button
+        >
+        <Button
+          size="sm"
+          variant="ghost"
+          class="text-destructive"
+          :disabled="locked"
+          :aria-label="'注销 ' + s.id"
+          @click="openRegistration(s.id)"
+          ><Trash2 /><span class="max-sm:hidden">注销</span></Button
         >
         <Button
           size="icon"
@@ -183,39 +214,49 @@ function openRegistration() {
   <dialog
     ref="dialog"
     class="m-auto w-[min(92vw,460px)] rounded-xl border bg-background p-6 text-foreground shadow-lg backdrop:bg-black/40"
+    @cancel="g.busy && $event.preventDefault()"
   >
-    <form @submit.prevent="load(id, true)">
+    <form @submit.prevent="submit">
       <div class="flex justify-between">
-        <h2>注册服务</h2>
+        <h2>{{ action === 'remove' ? '注销服务' : '注册服务' }}</h2>
         <Button
           type="button"
           variant="ghost"
           size="icon"
           aria-label="关闭"
+          :disabled="!!g.busy"
           @click="dialog?.close()"
           ><X
         /></Button>
       </div>
-      <p class="sub">
-        先在 mv-mcp-center.local.json 的 servers
-        中添加可信配置，保存后填写对应的服务名。注册会立即启动该服务。
+      <p v-if="action === 'remove'" class="my-4 break-words leading-6">
+        确认从网关配置中移除 <strong>{{ id }}</strong>？所有客户端都将无法再调用它，正在执行的调用会继续完成。重启网关后仍然生效。
       </p>
-      <pre class="my-4 rounded-lg bg-muted p-3">
-"example": {
-  "url": "http://127.0.0.1:8080/mcp"
-}</pre>
-      <label
-        >服务名<input
-          class="my-2 block w-full rounded-md border p-2"
-          required
-          v-model.trim="id"
-          pattern="[a-z][a-z0-9\-]{0,30}"
-          placeholder="example"
-      /></label>
+      <fieldset v-else :disabled="!!g.busy" class="my-4 space-y-3">
+        <div class="flex gap-4">
+          <label><input type="radio" v-model="action" value="register" /> 新增 HTTP 服务</label>
+          <label><input type="radio" v-model="action" value="existing" /> 读取已有配置</label>
+        </div>
+        <label class="block">服务名
+          <input class="my-2 block w-full rounded-md border p-2"
+            required v-model.trim="id" pattern="[a-z][a-z0-9\-]{0,30}" placeholder="example" />
+        </label>
+        <label v-if="action === 'register'" class="block">服务地址
+          <input v-model.trim="url" required type="url" placeholder="http://127.0.0.1:8080/mcp"
+            class="my-2 block w-full rounded-md border p-2" />
+        </label>
+        <p class="sub">{{ action === 'register' ? '请只添加可信服务。连接并读取工具成功后，网关会保存配置。' : '读取配置文件中已登记的服务并立即连接。' }}</p>
+        <details class="text-sm">
+          <summary>如何注册本机 stdio 服务？</summary>
+          <p class="sub">在服务的工作目录中运行以下命令，将名称、程序和参数替换为实际值。</p>
+          <pre class="rounded-md bg-muted p-3">mv-mcp-center register 服务名 程序 参数…</pre>
+        </details>
+      </fieldset>
       <p role="alert" class="text-destructive">{{ error }}</p>
-      <Button class="mt-4 w-full" :disabled="!!g.busy || !g.connected"
-        >读取并注册</Button
-      >
+      <Button type="submit" class="mt-4 w-full" :disabled="locked"
+        :variant="action === 'remove' ? 'destructive' : 'default'">
+        {{ g.busy ? '处理中…' : action === 'remove' ? '确认注销' : action === 'register' ? '连接并注册' : '读取并注册' }}
+      </Button>
     </form>
   </dialog>
 </template>

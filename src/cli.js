@@ -1,5 +1,32 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { writeFile, rm } from 'node:fs/promises'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+
+/** Hand off one local service without accepting executable input over HTTP. */
+async function register(id, command, ...args) {
+  if (!id || !command) throw Error('Usage: mv-mcp-center register <id> <command> [args...]')
+  const port = Number(process.env.MV_MCP_CENTER_PORT || 3717)
+  const origin = 'http://127.0.0.1:' + port
+  const ticket = randomUUID()
+  const path = join(homedir(), '.mv-mcp-center-' + ticket + '.json')
+  await writeFile(path, JSON.stringify({ id, command, args, cwd: process.cwd() }),
+    { flag: 'wx', mode: 0o600 })
+  try {
+    const response = await fetch(origin + '/api/servers', {
+      method: 'POST',
+      redirect: 'error',
+      headers: { origin, 'x-mv-mcp-center': 'local', 'content-type': 'application/json' },
+      body: JSON.stringify({ ticket }),
+    })
+    if (!response.ok) throw Error('Registration failed (HTTP ' + response.status + ')')
+    console.log('Registered', id)
+  } finally {
+    await rm(path, { force: true })
+  }
+}
 
 const commands = {
   start: 'Start-ScheduledTask -TaskName mv-mcp-center',
@@ -23,8 +50,15 @@ commands.stop = `
 commands.restart = commands.stop + commands.start
 
 const action = process.argv[2] ?? 'status'
-if (!Object.hasOwn(commands, action)) {
-  console.error('Usage: mv-mcp-center start|stop|restart|status|open')
+if (action === 'register') {
+  try {
+    await register(...process.argv.slice(3))
+  } catch (error) {
+    console.error(error.code ? 'Local registration failed' : error.message)
+    process.exitCode = 1
+  }
+} else if (!Object.hasOwn(commands, action)) {
+  console.error('Usage: mv-mcp-center start|stop|restart|status|open|register')
   process.exitCode = 1
 } else {
   try {

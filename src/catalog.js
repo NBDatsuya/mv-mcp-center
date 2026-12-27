@@ -77,7 +77,7 @@ export class Catalog {
       calls: e.calls,
     }))
   }
-  async reload(id, spec, signal, recovering) {
+  async reload(id, spec, signal, recovering, beforePublish) {
     if (this.busy.has(id)) throw Error('服务正在刷新')
     this.busy.add(id)
     const old = this.entries.get(id)
@@ -165,6 +165,8 @@ export class Catalog {
         next.supervisor = supervisor
         next.pid = transport.pid
       }
+      // A new registration must be durable before any session can discover it.
+      if (beforePublish) await beforePublish()
       this.entries.set(id, next)
       this.onChange(id, spec)
       if (old?.supervisor && !recovering) await old.supervisor.stop()

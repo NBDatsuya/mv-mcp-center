@@ -91,7 +91,7 @@ async function refresh(force = false) {
     if (!force && last === JSON.stringify(data)) return
     state = data
     last = JSON.stringify(data)
-    selected ??= state.servers[0]?.id
+    if (!state.servers.some((s) => s.id === selected)) selected = state.servers[0]?.id
     draw()
   } catch {
     $('#network').textContent = '网关连接中断'
@@ -137,17 +137,59 @@ $('#reload').onclick = async (e) => {
 $('#search').oninput = list
 $('#add').onclick = () => {
   $('#error').textContent = ''
+  $('form').reset()
+  $('#existing').onchange()
   $('dialog').showModal()
 }
+$('#existing').onchange = () => {
+  const existing = $('#existing').checked
+  $('#newurl').disabled = existing
+  $('.primary').textContent = existing ? '读取并注册' : '连接并注册'
+}
+
+/** Keep registration and removal separate from reloading an existing definition. */
+async function changeService(id, url) {
+  const path = url ? '/api/servers' : '/api/servers/' + encodeURIComponent(id)
+  const response = await fetch(path, {
+    method: url ? 'POST' : 'DELETE',
+    headers: { 'x-mv-mcp-center': 'local', 'content-type': 'application/json' },
+    body: url ? JSON.stringify({ id, url }) : undefined,
+  })
+  if (!response.ok) throw Error((await response.json()).error || '操作失败，请检查服务状态')
+  selected = url ? id : undefined
+  $('#search').value = ''
+  await refresh(true)
+  $('#notice').textContent = id + (url ? ' 已注册' : ' 已注销')
+}
+$('#remove').onclick = () => {
+  const id = selected
+  $('#impact').textContent = '确认从配置中移除 ' + id + '？所有客户端将无法再调用它，正在执行的调用会继续完成。'
+  $('#remove-error').textContent = ''
+  $('#confirm').showModal()
+  $('#disconnect').onclick = async () => {
+    $('#disconnect').disabled = true
+    try {
+      await changeService(id)
+      $('#confirm').close()
+    } catch (error) {
+      $('#remove-error').textContent = error.message
+    } finally {
+      $('#disconnect').disabled = false
+    }
+  }
+}
+$('#keep').onclick = () => $('#confirm').close()
 $('#cancel').onclick = () => $('dialog').close()
 $('form').onsubmit = async (e) => {
   e.preventDefault()
   const id = $('#newid').value
+  if (!state) return ($('#error').textContent = '请等待网关连接')
   if (state.servers.some((s) => s.id === id))
     return ($('#error').textContent = '已注册，请在服务列表中重载。')
   $('.primary').disabled = true
   try {
-    await reload(id)
+    if ($('#existing').checked) await reload(id)
+    else await changeService(id, $('#newurl').value.trim())
     $('dialog').close()
     $('#search').value = ''
     list()

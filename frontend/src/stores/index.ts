@@ -1,6 +1,6 @@
 import { defineStore } from 'pinia'
-import { state, reload, saveExposure } from '@/api'
-import type { Snapshot, Exposure } from '@/types'
+import { state, reload, saveExposure, updateService } from '@/api'
+import type { Snapshot, Exposure, Registration } from '@/types'
 export const preferences = defineStore('mv-preferences', {
   state: () => ({
     theme: 'system',
@@ -53,6 +53,18 @@ export const gateway = defineStore('gateway', {
         }
       } catch {
         if (this.seq === seq) this.connected = false
+      }
+    },
+    async changeService(id: string, registration?: Registration) {
+      if (this.busy) throw Error('请等待当前操作完成')
+      this.busy = id
+      this.notice = ''
+      try {
+        await updateService(id, registration)
+        this.notice = id + (registration ? ' 已注册' : ' 已注销')
+      } finally {
+        await this.sync()
+        this.busy = ''
       }
     },
     async load(id: string) {

@@ -42,6 +42,7 @@
             <h2 id="name"></h2>
             <span id="state"></span><span class="spacer"></span
             ><button id="reload">↻　重载服务</button>
+            <button id="remove">注销</button>
           </div>
           <div class="meta" id="meta"></div>
           <p id="notice" role="status"></p>
@@ -64,32 +65,37 @@
     </main>
     <dialog>
       <form>
-        <h2>注册本地服务</h2>
-        <p>
-          在项目目录的 <code>mv-mcp-center.local.json</code> 中，把以下条目添加到
-          <code>servers</code>，保存后输入对应的服务名。
-        </p>
-        <pre>
-"example": {
-  "url": "http://127.0.0.1:端口/mcp"
-}</pre>
-        <p>
-          也可参考 clock 配置使用 stdio。请只注册可信的命令，注册后会立即启动。
-        </p>
+        <h2>注册服务</h2>
+        <p>只连接可信服务。注册本机 stdio 服务请在工作目录中运行
+          <code>mv-mcp-center register 服务名 程序 参数…</code>。</p>
+        <label>服务名
         <input
           id="newid"
           placeholder="example"
           pattern="[a-z][a-z0-9\-]{0,30}"
           required
           aria-label="服务名"
-        />
+        /></label>
+        <label>HTTP 服务地址
+          <input id="newurl" type="url" required placeholder="http://127.0.0.1:8080/mcp" />
+        </label>
+        <label><input id="existing" type="checkbox" /> 读取已有配置</label>
         <p id="error" role="alert"></p>
         <div class="row">
           <button type="button" id="cancel">取消</button
           ><span class="spacer"></span
-          ><button class="primary">读取并注册</button>
+          ><button class="primary">连接并注册</button>
         </div>
       </form>
+    </dialog>
+    <dialog id="confirm">
+      <h2>注销服务</h2>
+      <p id="impact"></p>
+      <p id="remove-error" role="alert"></p>
+      <div class="row">
+        <button id="keep">取消</button><span class="spacer"></span>
+        <button id="disconnect">确认注销</button>
+      </div>
     </dialog>
   </body>
 </html>

@@ -1,4 +1,20 @@
-import type { Snapshot, Changes, Exposure } from '@/types'
+import type { Snapshot, Changes, Exposure, Registration } from '@/types'
+
+/** Only HTTP definitions can be submitted from the browser. */
+export async function updateService(id: string, registration?: Registration): Promise<void> {
+  const path = registration ? '/api/servers' : '/api/servers/' + encodeURIComponent(id)
+  const response = await fetch(path, {
+    method: registration ? 'POST' : 'DELETE',
+    headers: { 'Content-Type': 'application/json', 'x-mv-mcp-center': 'local' },
+    body: registration ? JSON.stringify(registration) : undefined,
+  })
+  if (!response.ok) {
+    const detail: unknown = await response.json()
+    if (detail && typeof detail === 'object' && 'error' in detail && typeof detail.error === 'string')
+      throw Error(detail.error)
+    throw Error('操作失败，请刷新后检查服务状态')
+  }
+}
 export async function saveExposure(settings: Exposure): Promise<void> {
   const response = await fetch('/api/exposure', {
     method: 'POST',

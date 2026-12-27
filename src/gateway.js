@@ -16,6 +16,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js'
 import { routerTools, exposure, exposureSchema, route } from './router.js'
 import { Catalog, parse } from './catalog.js'
+import { registry, RegistryError } from './registry.js'
 import { basename, dirname, join } from 'node:path'
 
 const MAX_SETTINGS_BYTES = 512 * 1024
@@ -49,6 +50,8 @@ function selectProfile(req, res, next) {
 /** Keep parser and upstream details out of HTTP error responses. */
 function handleError(error, _req, res, _next) {
   if (res.headersSent) return res.end()
+  if (error instanceof RegistryError)
+    return res.status(error.status).json({ error: error.message })
   if (error?.type === 'entity.too.large') return res.status(413).json({})
   if (error instanceof URIError) return res.status(404).json({})
   res.status(400).json({ error: '请检查配置和服务启动命令' })
@@ -124,6 +127,7 @@ export async function gateway(
   }
   let previous = stamp()
   let { servers: specs, watchConfig, presets } = await config()
+  const services = registry(file, catalog, specs, errors)
   const watcher = new ConfigWatcher(file, {
     isReloadEnabled: () => watchConfig,
     getRuntimeEnvFilePath: () => file,
@@ -361,6 +365,21 @@ export async function gateway(
         notify(true)
       }
       return res.json({ ok: true })
+    })
+  })
+
+  admin.post('/servers', allowWrite, jsonBody(MAX_SETTINGS_BYTES), (req, res) =>
+    serialize(async () => {
+      const changes = await services.register(req.body, origin)
+      res.status(201).json(changes)
+    }),
+  )
+  admin.delete('/servers/:id', allowWrite, (req, res) => {
+    const { id } = req.params
+    if (req.path !== '/servers/' + id) return res.status(404).json({})
+    return serialize(async () => {
+      await services.unregister(id)
+      res.status(204).end()
     })
   })
 

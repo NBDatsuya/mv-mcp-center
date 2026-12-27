@@ -1,3 +1,7 @@
+export interface Registration {
+  id: string
+  url: string
+}
 export interface Exposure {
   mode: 'router' | 'native' | 'hybrid'
   pins: string[]
