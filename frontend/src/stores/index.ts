@@ -82,8 +82,8 @@ export const gateway = defineStore('gateway', {
           ' · 移除 ' +
           d.removed.length
       } finally {
-        this.busy = ''
         await this.sync()
+        this.busy = ''
       }
     },
   },

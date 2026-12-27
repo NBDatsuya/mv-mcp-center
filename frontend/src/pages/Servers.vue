@@ -1,7 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { useTimeoutFn } from '@vueuse/core'
 import {
   Plus,
+  CircleCheck,
+  LoaderCircle,
   Search,
   RefreshCw,
   ChevronDown,
@@ -24,6 +27,13 @@ const g = gateway(),
   action = ref<'register' | 'existing' | 'remove'>('register'),
   error = ref('')
 const locked = computed(() => !!g.busy || !g.connected || g.data.starting)
+const toast = ref('')
+const TOAST_DURATION_MS = 3500
+const { start: dismissLater } = useTimeoutFn(
+  () => { toast.value = '' },
+  TOAST_DURATION_MS,
+  { immediate: false },
+)
 const list = computed(() =>
   g.data.servers.filter(
     (s) =>
@@ -33,6 +43,7 @@ const list = computed(() =>
   ),
 )
 async function load(name: string, adding = false): Promise<void> {
+  toast.value = ''
   error.value = ''
   if (adding && g.data.servers.some((s) => s.id === name)) {
     error.value = '此服务已经注册，请直接重载。'
@@ -46,12 +57,16 @@ async function load(name: string, adding = false): Promise<void> {
       filter.value = '全部'
       expanded.value = name
       dialog.value?.close()
+      g.notice = ''
+      toast.value = name + ' 注册成功'
+      dismissLater()
     }
   } catch (e) {
     error.value = e instanceof Error ? e.message : '加载失败'
   }
 }
 function openRegistration(name = ''): void {
+  toast.value = ''
   error.value = ''
   action.value = name ? 'remove' : 'register'
   id.value = name
@@ -211,6 +226,14 @@ async function submit(): Promise<void> {
     >
   </div>
   <Endpoint />
+  <Teleport to="body">
+    <div role="status" aria-live="polite" class="pointer-events-none fixed inset-x-4 bottom-6 z-50 flex justify-center">
+      <div v-if="toast" class="flex max-w-full items-center gap-2 rounded-xl border bg-background px-4 py-3 text-sm font-medium text-foreground shadow-lg">
+        <CircleCheck aria-hidden="true" class="size-5 shrink-0 text-emerald-700 dark:text-emerald-300" />
+        <span class="break-all">{{ toast }}</span>
+      </div>
+    </div>
+  </Teleport>
   <dialog
     ref="dialog"
     class="m-auto w-[min(92vw,460px)] rounded-xl border bg-background p-6 text-foreground shadow-lg backdrop:bg-black/40"
@@ -254,8 +277,15 @@ async function submit(): Promise<void> {
       </fieldset>
       <p role="alert" class="text-destructive">{{ error }}</p>
       <Button type="submit" class="mt-4 w-full" :disabled="locked"
+        :aria-busy="!!g.busy"
         :variant="action === 'remove' ? 'destructive' : 'default'">
-        {{ g.busy ? '处理中…' : action === 'remove' ? '确认注销' : action === 'register' ? '连接并注册' : '读取并注册' }}
+        <template v-if="g.busy">
+          <LoaderCircle aria-hidden="true" class="motion-safe:animate-spin" />
+          {{ action === 'remove' ? '正在注销…' : '正在注册…' }}
+        </template>
+        <template v-else>
+          {{ action === 'remove' ? '确认注销' : action === 'register' ? '连接并注册' : '读取并注册' }}
+        </template>
       </Button>
     </form>
   </dialog>
