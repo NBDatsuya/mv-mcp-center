@@ -34,6 +34,53 @@ test('global settings survive restart without rewriting registrations', async (t
   assert.equal(snapshot.exposedCount, 3)
 })
 
+test('saving exposure preserves an active call and changes subsequent discovery and calls',
+  { timeout: 15000 }, async (t) => {
+    const dir = await mkdtemp(join(tmpdir(), 'mv-exposure-'))
+    const file = join(dir, 'servers.json')
+    const clock = { command: process.execPath, args: [resolve('examples/clock.js')] }
+    await writeFile(file, JSON.stringify({ servers: { clock } }))
+    const app = await gateway(file)
+    const caller = new Client({ name: 'busy-client', version: '1' })
+    const observer = new Client({ name: 'observing-client', version: '1' })
+    const started = Promise.withResolvers()
+    const finish = Promise.withResolvers()
+    t.after(async () => {
+      finish.resolve()
+      await Promise.all([caller.close(), observer.close()])
+      await app.close()
+      await rm(dir, { recursive: true, force: true, maxRetries: 5 })
+    })
+    const url = new URL(app.origin + '/mcp')
+    await Promise.all([caller, observer].map((c) => c.connect(new StreamableHTTPClientTransport(url))))
+    const state = async () => (await fetch(app.origin + '/api/state')).json()
+    const name = 'clock__now'
+    assert.equal((await change(app.origin, 'hybrid', [name])).status, 200)
+    const entry = app.catalog.entries.get('clock')
+    const invoke = entry.client.callTool.bind(entry.client)
+    // Hold the upstream response until a second client has observed the saved settings.
+    entry.client.callTool = async (request) => {
+      const response = await invoke(request)
+      started.resolve()
+      await finish.promise
+      return response
+    }
+    const pending = caller.callTool({ name })
+    await started.promise
+    assert.equal((await state()).servers[0].calls, 1)
+    assert.equal((await change(app.origin, 'router')).status, 200)
+    const snapshot = await state()
+    assert.deepEqual(snapshot.exposure, { mode: 'router', pins: [] })
+    assert.equal(snapshot.version, caller.getServerVersion().version)
+    assert.equal(snapshot.servers[0].calls, 1)
+    assert.equal((await observer.listTools()).tools.some((tool) => tool.name === name), false)
+    assert.equal((await observer.callTool({ name })).isError, true)
+    finish.resolve()
+    assert.ok((await pending).content[0].text)
+    assert.equal((await state()).servers[0].calls, 0)
+    assert.equal(app.catalog.entries.get('clock'), entry)
+  })
+
 test('stable router, hot updates, policy and hybrid isolation', async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'router-'))
   const file = join(dir, 'servers.json')

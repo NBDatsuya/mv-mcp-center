@@ -30,14 +30,16 @@ export const gateway = defineStore('gateway', {
     },
   },
   actions: {
-    async setExposure(change: Partial<Exposure>) {
-      if (this.saving || !this.connected || this.data.starting) return
+    async setExposure(settings: Exposure): Promise<boolean> {
+      if (this.saving || !this.connected || this.data.starting) return false
       this.saving = true
       this.exposureError = ''
       try {
-        await saveExposure({ ...this.data.exposure, ...change })
+        await saveExposure(settings)
+        return true
       } catch {
         this.exposureError = '无法确认设置是否已保存，请检查网关状态。'
+        return false
       } finally {
         await this.sync()
         this.saving = false

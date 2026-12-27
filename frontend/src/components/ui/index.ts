@@ -1,2 +1,5 @@
 export { Button } from './button'
 export { ScrollArea, ScrollBar } from './scroll-area'
+export { default as Checkbox } from './Checkbox.vue'
+export { default as Switch } from './Switch.vue'
+export { default as Label } from './Label.vue'
