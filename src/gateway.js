@@ -1,4 +1,5 @@
 import express from 'express'
+import metadata from '#package' with { type: 'json' }
 import { fileURLToPath } from 'node:url'
 import { ConfigWatcher, TagQueryEvaluator } from '#one-mcp'
 import { isDeepStrictEqual } from 'node:util'
@@ -206,7 +207,7 @@ export async function gateway(
         Object.hasOwn(specs, id) &&
         TagQueryEvaluator.evaluate(presets[preset], specs[id].tags))
     const server = new Server(
-      { name: 'mv-mcp-center', title: 'Minimum Viable MCP Center', version: '0.1.0' },
+      { name: 'mv-mcp-center', title: 'Minimum Viable MCP Center', version: metadata.version },
       { capabilities: { tools: { listChanged: mode !== 'router' } } },
     )
     const transport = new StreamableHTTPServerTransport({

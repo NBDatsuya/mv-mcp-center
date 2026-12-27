@@ -6,6 +6,7 @@ import { resolve } from 'node:path'
 import { z } from 'zod'
 
 import { BackendStdioSupervisor, TagQueryParser } from '#one-mcp'
+import metadata from '#package' with { type: 'json' }
 
 const policy = {
   tags: z.array(z.string().min(1)).default([]),
@@ -84,7 +85,7 @@ export class Catalog {
     const client = new Client({
       name: 'mv-mcp-center',
       title: 'Minimum Viable MCP Center',
-      version: '0.1.0',
+      version: metadata.version,
     })
     const next = {
       client,

@@ -1,12 +1,12 @@
 {
   "name": "mv-mcp-center",
-  "version": "0.1.0",
+  "version": "20261228.0.0-alpha.1",
   "private": true,
   "packageManager": "pnpm@12.6.0",
   "license": "SEE LICENSE IN LICENSE",
   "type": "module",
   "bin": { "mv-mcp-center": "src/cli.js" },
-  "imports": { "#one-mcp": "./vendor/1mcp/index.ts" },
+  "imports": { "#one-mcp": "./vendor/1mcp/index.ts", "#package": "./package.json" },
   "engines": {
     "node": ">=22.19"
   },
