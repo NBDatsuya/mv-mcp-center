@@ -46,16 +46,17 @@ const pins = computed({
   </p>
   <template v-if="g.data.exposure.mode === 'hybrid'">
     <ScrollArea class="mb-2 h-48 rounded-lg border p-2">
-      <div v-for="s in g.online" :key="s.id">
+      <fieldset v-for="s in g.online" :key="s.id" class="mb-3 min-w-0">
+        <legend class="break-all px-1 font-semibold">{{ s.id }}</legend>
         <label
           v-for="t in s.tools"
           :key="t.name"
           class="flex gap-2 break-all p-1"
           ><input v-model="pins" :disabled="locked" type="checkbox" :value="t.name" />{{
-            t.name
+            t.name.slice(s.id.length + 2)
           }}</label
         >
-      </div>
+      </fieldset>
     </ScrollArea>
     <Button variant="ghost" size="sm" :disabled="locked" @click="pins = []"
       >清空选择 ({{ pins.length }})</Button

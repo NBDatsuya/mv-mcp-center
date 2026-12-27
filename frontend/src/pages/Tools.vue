@@ -1,27 +1,63 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { ChevronRight, Search, Server } from 'lucide-vue-next'
 import { ToolList } from '@/components/common'
 import { gateway } from '@/stores'
-const g = gateway(),
-  q = ref('')
-const tools = computed(() =>
-  g.online
-    .flatMap((s) => s.tools)
-    .filter((t) =>
-      (t.name + ' ' + (t.description ?? ''))
-        .toLowerCase()
-        .includes(q.value.trim().toLowerCase()),
-    ),
-)
+const g = gateway()
+const q = ref('')
+const selected = ref('')
+const groups = computed(() => {
+  const query = q.value.trim().toLowerCase()
+  return g.online.map(({ id, tools }) => ({
+    id,
+    tools: id.includes(query) ? tools : tools.filter((tool) =>
+      (tool.name + ' ' + (tool.description ?? '')).toLowerCase().includes(query)),
+  })).filter((group) => !query || group.tools.length)
+})
+const current = computed(() => groups.value.find((group) => group.id === selected.value))
+const count = computed(() => groups.value.reduce((total, group) => total + group.tools.length, 0))
+watch(groups, () => {
+  if (!current.value) selected.value = q.value.trim() ? groups.value[0]?.id ?? '' : ''
+})
 </script>
 <template>
-  <h1>工具目录</h1>
-  <p class="sub">展开工具查看输入参数。共 {{ tools.length }} 个匹配项。</p>
-  <input
-    type="search"
-    v-model="q"
-    placeholder="搜索工具名或描述"
-    class="my-5 w-full rounded-lg border p-2.5"
-  />
-  <div class="rounded-xl border"><ToolList :tools="tools" /></div>
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-4">
+    <div>
+      <h1>工具目录</h1>
+      <p class="sub" role="status">{{ groups.length }} 个服务 · {{ count }} 个工具</p>
+    </div>
+    <label class="flex w-full items-center gap-2 rounded-lg border px-3 sm:w-72">
+      <Search class="size-4 shrink-0 text-muted-foreground" />
+      <input v-model="q" type="search" aria-label="搜索服务、工具名或描述"
+        placeholder="搜索服务、工具名或描述" class="h-10 min-w-0 flex-1" />
+    </label>
+  </div>
+  <!-- Reserve 3.5rem for the app bar, 4.5rem for page padding and 5.5rem for the directory header. -->
+  <div class="grid overflow-hidden rounded-xl border lg:h-[max(20rem,calc(100dvh-13.5rem))] lg:grid-cols-[15rem_minmax(0,1fr)] lg:grid-rows-1">
+    <nav v-if="groups.length" aria-label="工具所属服务" class="max-h-56 overflow-y-auto border-b bg-muted/20 p-2 lg:max-h-none lg:border-r lg:border-b-0">
+      <button v-for="group in groups" :key="group.id" type="button"
+        class="flex w-full items-center gap-2 rounded-lg px-3 py-3 text-left"
+        :aria-pressed="selected === group.id"
+        :class="selected === group.id ? 'bg-emerald-600/10 font-semibold text-emerald-800 dark:text-emerald-300' : 'hover:bg-muted'"
+        @click="selected = group.id">
+        <span class="min-w-0 flex-1 break-all">{{ group.id }}</span>
+        <span class="text-xs tabular-nums">{{ group.tools.length }}</span>
+        <ChevronRight class="size-4 shrink-0" />
+      </button>
+    </nav>
+    <section v-if="current" :key="current.id" class="min-h-0 min-w-0 lg:overflow-y-auto">
+      <h2 class="sticky top-0 z-10 m-0 flex flex-wrap items-center gap-2 border-b bg-background px-4 py-3">
+        <span class="break-all">{{ current.id }}</span>
+        <span class="text-xs font-normal text-muted-foreground">{{ current.tools.length }} 个工具</span>
+      </h2>
+      <ToolList :tools="current.tools" />
+    </section>
+    <div v-else-if="groups.length" class="grid min-h-56 place-content-center justify-items-center gap-3 text-muted-foreground">
+      <Server class="size-6" />
+      <p>选择服务，查看工具和参数</p>
+    </div>
+    <p v-else class="col-span-full grid place-items-center p-8 text-center text-muted-foreground">
+      {{ !g.connected ? '等待网关连接' : q.trim() ? '没有匹配的服务或工具' : '暂无在线服务' }}
+    </p>
+  </div>
 </template>
