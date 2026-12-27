@@ -1,14 +1,44 @@
 <script setup lang="ts">
 import { Endpoint } from '@/components/common'
 import { gateway } from '@/stores'
-import { ref } from 'vue'
-const g = gateway(),
-  client = ref('Codex')
-const example = JSON.stringify(
-  { server_name: 'clock', server_service: 'now', params: {} },
-  null,
-  2,
-)
+import { Button } from '@/components/ui'
+import { Check, Copy } from 'lucide-vue-next'
+import { computed, ref, watch } from 'vue'
+
+const g = gateway()
+const clients = ['Codex', 'Antigravity', 'DSH', 'Hermes'] as const
+const client = ref<(typeof clients)[number]>('Codex')
+const snippet = computed(() => ({
+  Codex: {
+    help: '在 config.toml 追加以下服务，然后重新加载客户端。',
+    text: '[mcp_servers.mv_mcp_center]\nurl = "' + g.endpoint + '"',
+  },
+  Antigravity: {
+    help: '在 mcp_config.json 的 mcpServers 对象中添加以下条目。',
+    text: '"mv_mcp_center": { "serverUrl": "' + g.endpoint + '" }',
+  },
+  DSH: {
+    help: '打开设置 → MCP → 添加服务器，选择 streamable-http。',
+    text: 'serverName: mv_mcp_center\nurl: ' + g.endpoint,
+  },
+  Hermes: {
+    help: '在当前配置的 mcp_servers 下加入以下内容。',
+    text: 'mv_mcp_center:\n  url: "' + g.endpoint + '"',
+  },
+})[client.value])
+const feedback = ref<'idle' | 'copied' | 'failed'>('idle')
+watch(snippet, () => { feedback.value = 'idle' })
+
+/** Copy the exact text shown in the active tab, including indentation. */
+async function copyConfig(): Promise<void> {
+  const value = snippet.value
+  try {
+    await navigator.clipboard.writeText(value.text)
+    if (snippet.value === value) feedback.value = 'copied'
+  } catch {
+    if (snippet.value === value) feedback.value = 'failed'
+  }
+}
 </script>
 <template>
   <h1>客户端接入</h1>
@@ -19,22 +49,13 @@ const example = JSON.stringify(
     <RouterLink class="underline" to="/settings">设置</RouterLink>
     选择模式。已有配置只需替换 URL 并重新连接一次。
   </p>
-  <div
-    v-if="g.endpoint && g.endpoint !== g.data.endpoint"
-    class="my-4 rounded-lg border p-4"
-  >
-    <h2>通用调用</h2>
-    <p>
-      list_servers 查看服务，list_tools 查询当前参数，再用 call_tool
-      调用。下方为时钟示例。
-    </p>
-    <pre>{{ example }}</pre>
-  </div>
   <h2 class="mt-8">手动配置</h2>
+  <p class="sub mb-2">网关只监听本机，未启用鉴权。请勿将端口转发到公网。</p>
   <div class="flex flex-wrap gap-4 border-b">
     <button
-      v-for="name in ['Codex', 'Antigravity', 'DSH', 'Hermes']"
+      v-for="name in clients"
       :key="name"
+      :aria-pressed="client === name"
       class="py-3"
       :class="
         client === name
@@ -47,28 +68,17 @@ const example = JSON.stringify(
     </button>
   </div>
   <div class="my-5 rounded-lg border p-5">
-    <template v-if="client === 'Codex'"
-      >在 config.toml 追加以下服务，然后重新加载客户端。
-      <pre>
-[mcp_servers.mv_mcp_center]
-url = "{{ g.endpoint }}"</pre>
-    </template>
-    <template v-else-if="client === 'Antigravity'"
-      >在 mcp_config.json 的 mcpServers 对象中添加以下条目。
-      <pre>"mv_mcp_center": { "serverUrl": "{{ g.endpoint }}" }</pre>
-    </template>
-    <template v-else-if="client === 'Hermes'"
-      >在当前配置的 mcp_servers 下加入以下内容。
-      <pre>
-mv_mcp_center:
-  url: "{{ g.endpoint }}"</pre>
-    </template>
-    <template v-else
-      >打开设置 → MCP → 添加服务器，选择 streamable-http。
-      <pre>
-serverName: mv_mcp_center
-url: {{ g.endpoint }}</pre>
-    </template>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="break-words">{{ snippet.help }}</p>
+      <Button variant="outline" size="sm" :disabled="!g.connected || !g.endpoint"
+        :aria-label="'复制 ' + client + ' 配置'" @click="copyConfig">
+        <Check v-if="feedback === 'copied'" /><Copy v-else />
+        <span aria-live="polite">{{ feedback === 'copied' ? '已复制' : '复制配置' }}</span>
+      </Button>
+    </div>
+    <pre class="select-all rounded-lg bg-muted p-4">{{ g.endpoint ? snippet.text : '等待网关连接' }}</pre>
+    <p v-if="feedback === 'failed'" role="alert" class="mt-3 text-destructive">
+      无法写入剪贴板，请选中上方配置手动复制。
+    </p>
   </div>
-  <p class="sub">网关只监听本机，未启用鉴权。请勿将端口转发到公网。</p>
 </template>
