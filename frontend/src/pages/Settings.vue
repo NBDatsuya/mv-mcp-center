@@ -87,10 +87,10 @@ watch(() => g.data.exposure, (current, previous) => {
           </template>
         </p>
       </div>
-      <div class="flex flex-wrap gap-2">
-        <Button variant="outline"
+      <div class="grid grid-cols-2 gap-2 @xs:w-60 @xs:shrink-0">
+        <Button variant="outline" class="w-full px-2 transition-colors"
           :disabled="g.saving || !draft" @click="discard">取消更改</Button>
-        <Button
+        <Button class="w-full gap-1.5 px-2 transition-colors has-[>svg]:px-2"
           :aria-busy="g.saving" :disabled="locked || !draft || conflict" @click="save">
           <LoaderCircle v-if="g.saving" aria-hidden="true" class="motion-safe:animate-spin" />
           <Check v-else-if="saved" aria-hidden="true" />
