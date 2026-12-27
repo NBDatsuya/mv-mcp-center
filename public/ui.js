@@ -66,15 +66,18 @@ function list() {
   )
   $('#count').textContent = '工具定义 · ' + tools.length
   const opened = [
-    ...document.querySelectorAll('details[open] summary .tool'),
-  ].map((e) => e.textContent)
+    ...document.querySelectorAll('#list details[open]'),
+  ].map((e) => e.dataset.tool)
   $('#list').replaceChildren()
   for (const t of tools) {
     const d = element('details', '')
+    d.name = 'service-tools'
+    d.dataset.tool = t.name
     d.open = opened.includes(t.name)
+    const label = state.exposure.mode === 'native' ? t.name : t.name.slice(s.id.length + 2)
     const head = element('summary', '')
     head.append(
-      element('span', t.name, 'tool'),
+      element('span', label, 'tool'),
       element('small', t.description ?? ''),
     )
     d.append(head, element('pre', JSON.stringify(t.inputSchema, null, 2)))
@@ -117,7 +120,8 @@ async function reload(id) {
     ['移除', d.removed],
   ].filter(([, a]) => a.length)
   $('#notice').textContent = changes.length
-    ? changes.map(([k, a]) => k + ' ' + a.join('、')).join(' · ')
+    ? changes.map(([k, a]) => k + ' ' + a.map((name) =>
+        state.exposure.mode === 'native' ? name : name.slice(id.length + 2)).join('、')).join(' · ')
     : '已重载，工具定义没有变化。'
 }
 $('#reload').onclick = async (e) => {
