@@ -276,6 +276,39 @@ dialog input[type='checkbox'] {
 #remove, #disconnect, #remove-error {
   color: #aa3614;
 }
+#toast:not(:empty) {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  max-width: 90vw;
+  overflow-wrap: anywhere;
+  color: white;
+  background: #1d3029;
+  border-radius: 10px;
+  padding: 12px 18px;
+  box-shadow: 0 5px 18px #0002;
+  pointer-events: none;
+}
+.primary[aria-busy="true"]::before {
+  content: '';
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .primary[aria-busy="true"]::before {
+    animation: registering 1s linear infinite;
+  }
+}
+@keyframes registering {
+  to { transform: rotate(1turn); }
+}
 @media (max-width: 730px) {
   .layout {
     grid-template-columns: 1fr;

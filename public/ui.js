@@ -139,7 +139,10 @@ $('#reload').onclick = async (e) => {
   }
 }
 $('#search').oninput = list
+const TOAST_DURATION_MS = 3500
+let toastTimer
 $('#add').onclick = () => {
+  $('#toast').textContent = ''
   $('#error').textContent = ''
   $('form').reset()
   $('#existing').onchange()
@@ -184,23 +187,35 @@ $('#remove').onclick = () => {
 }
 $('#keep').onclick = () => $('#confirm').close()
 $('#cancel').onclick = () => $('dialog').close()
+$('dialog').oncancel = (event) => {
+  if ($('.primary').disabled) event.preventDefault()
+}
 $('form').onsubmit = async (e) => {
   e.preventDefault()
+  if ($('.primary').disabled) return
   const id = $('#newid').value
   if (!state) return ($('#error').textContent = '请等待网关连接')
   if (state.servers.some((s) => s.id === id))
     return ($('#error').textContent = '已注册，请在服务列表中重载。')
-  $('.primary').disabled = true
+  $('#error').textContent = ''
+  for (const control of $('form').elements) control.disabled = true
+  $('.primary').setAttribute('aria-busy', 'true')
+  $('.primary').textContent = '正在注册…'
   try {
     if ($('#existing').checked) await reload(id)
     else await changeService(id, $('#newurl').value.trim())
     $('dialog').close()
     $('#search').value = ''
-    list()
+    draw()
+    clearTimeout(toastTimer)
+    $('#toast').textContent = '✓ ' + id + ' 注册成功'
+    toastTimer = setTimeout(() => { $('#toast').textContent = '' }, TOAST_DURATION_MS)
   } catch (err) {
     $('#error').textContent = err.message
   } finally {
-    $('.primary').disabled = false
+    for (const control of $('form').elements) control.disabled = false
+    $('.primary').removeAttribute('aria-busy')
+    $('#existing').onchange()
   }
 }
 await refresh()
