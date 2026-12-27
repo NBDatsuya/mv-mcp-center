@@ -1,22 +1,11 @@
 <script setup lang="ts">
-import { useClipboard } from '@vueuse/core'
-import { Copy, Check } from 'lucide-vue-next'
-import { Button } from '@/components/ui'
+import CopyButton from './CopyButton.vue'
 import { gateway } from '@/stores'
-const store = gateway(),
-  { copy, copied } = useClipboard({ legacy: true })
+const store = gateway()
 </script>
 <template>
   <div class="flex items-center gap-2 rounded-lg border bg-muted/40 px-3 py-2">
-    <code class="break-all text-xs">{{ store.endpoint }}</code><Button
-      class="ml-auto"
-      size="sm"
-      variant="ghost"
-      :disabled="!store.connected"
-      @click="copy(store.endpoint)"
-      ><Check v-if="copied" /><Copy v-else />{{
-        copied ? '已复制' : '复制'
-      }}</Button
-    >
+    <code class="min-w-0 select-all break-all text-xs">{{ store.endpoint || '等待网关连接' }}</code>
+    <CopyButton class="ml-auto" :text="store.endpoint" label="复制地址" :disabled="!store.connected" />
   </div>
 </template>

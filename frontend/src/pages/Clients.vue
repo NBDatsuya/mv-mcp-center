@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { Endpoint } from '@/components/common'
+import { CopyButton, Endpoint } from '@/components/common'
+import { ScrollArea } from '@/components/ui'
 import { gateway } from '@/stores'
-import { Button } from '@/components/ui'
-import { Check, Copy } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 
 const g = gateway()
 const clients = ['Codex', 'Antigravity', 'DSH', 'Hermes'] as const
@@ -26,23 +25,10 @@ const snippet = computed(() => ({
     text: 'mv_mcp_center:\n  url: "' + g.endpoint + '"',
   },
 })[client.value])
-const feedback = ref<'idle' | 'copied' | 'failed'>('idle')
-watch(snippet, () => { feedback.value = 'idle' })
-
-/** Copy the exact text shown in the active tab, including indentation. */
-async function copyConfig(): Promise<void> {
-  const value = snippet.value
-  try {
-    await navigator.clipboard.writeText(value.text)
-    if (snippet.value === value) feedback.value = 'copied'
-  } catch {
-    if (snippet.value === value) feedback.value = 'failed'
-  }
-}
 </script>
 <template>
   <h1>客户端接入</h1>
-  <p class="sub mb-6">Streamable HTTP · 当前 {{ g.data.sessions }} 个会话</p>
+  <p class="sub mb-6">Streamable HTTP · {{ g.connected ? g.data.sessions + ' 个会话' : '会话数未知' }}</p>
   <Endpoint />
   <p class="sub">
     在
@@ -56,11 +42,11 @@ async function copyConfig(): Promise<void> {
       v-for="name in clients"
       :key="name"
       :aria-pressed="client === name"
-      class="py-3"
+      class="border-b-2 py-3"
       :class="
         client === name
-          ? 'border-b-2 border-foreground'
-          : 'text-muted-foreground'
+          ? 'border-foreground'
+          : 'border-transparent text-muted-foreground'
       "
       @click="client = name"
     >
@@ -70,15 +56,11 @@ async function copyConfig(): Promise<void> {
   <div class="my-5 rounded-lg border p-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="break-words">{{ snippet.help }}</p>
-      <Button variant="outline" size="sm" :disabled="!g.connected || !g.endpoint"
-        :aria-label="'复制 ' + client + ' 配置'" @click="copyConfig">
-        <Check v-if="feedback === 'copied'" /><Copy v-else />
-        <span aria-live="polite">{{ feedback === 'copied' ? '已复制' : '复制配置' }}</span>
-      </Button>
+      <CopyButton :text="snippet.text" label="复制配置" :description="'复制 ' + client + ' 配置'"
+        :disabled="!g.connected || !g.endpoint" />
     </div>
-    <pre class="select-all rounded-lg bg-muted p-4">{{ g.endpoint ? snippet.text : '等待网关连接' }}</pre>
-    <p v-if="feedback === 'failed'" role="alert" class="mt-3 text-destructive">
-      无法写入剪贴板，请选中上方配置手动复制。
-    </p>
+    <ScrollArea type="auto" class="mt-4 max-h-[min(22rem,36dvh)] rounded-lg bg-muted">
+      <pre class="mt-0 select-all p-4">{{ g.endpoint ? snippet.text : '等待网关连接' }}</pre>
+    </ScrollArea>
   </div>
 </template>

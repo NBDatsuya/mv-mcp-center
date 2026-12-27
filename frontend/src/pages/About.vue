@@ -1,10 +1,24 @@
 <script setup lang="ts">
 import { ArrowUpRight, ExternalLink, PackageOpen, RefreshCw } from 'lucide-vue-next'
-import { Button } from '@/components/ui'
+import { Button, ScrollArea } from '@/components/ui'
 import { gateway } from '@/stores'
+import { computed } from 'vue'
+import { CopyButton } from '@/components/common'
 
 const g = gateway()
 const repository = 'https://github.com/NBDatsuya/mv-mcp-center'
+// Allow-list counters only. Never serialize server definitions or the complete snapshot.
+const diagnostics = computed(() => JSON.stringify({
+  version: g.data.version ?? null,
+  mode: g.data.exposure.mode,
+  sessions: g.data.sessions,
+  services: g.data.servers.length,
+  online: g.online.length,
+  loadFailures: g.data.servers.filter((s) => s.failed).length,
+  tools: g.tools,
+  exposedTools: g.data.exposedCount,
+  activeCalls: g.calls,
+}, null, 2))
 </script>
 
 <template>
@@ -29,6 +43,19 @@ const repository = 'https://github.com/NBDatsuya/mv-mcp-center'
       <Button as="a" variant="outline" :href="repository" target="_blank" rel="noopener noreferrer">
         项目仓库 <ExternalLink />
       </Button>
+      <div class="mt-7 border-t pt-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-medium">运行诊断</h3>
+          <CopyButton label="复制摘要" :disabled="!g.connected || g.data.starting" :text="diagnostics" />
+        </div>
+        <p class="sub">仅含网关版本、暴露模式和运行计数。服务名、地址和调用内容均已排除。</p>
+        <details v-if="g.connected && !g.data.starting" class="mt-3 text-xs">
+          <summary class="cursor-pointer text-muted-foreground">查看复制内容</summary>
+          <ScrollArea type="auto" class="mt-2 max-h-[min(22rem,36dvh)] rounded-lg bg-muted">
+            <pre class="mt-0 select-all p-3 pr-4">{{ diagnostics }}</pre>
+          </ScrollArea>
+        </details>
+      </div>
     </section>
     <section class="min-w-0 bg-muted/20 p-5 sm:p-7">
       <h2 class="flex items-center gap-2 text-base"><PackageOpen class="size-5" />版本更新</h2>
