@@ -18,13 +18,16 @@ export const gateway = defineStore('gateway', {
     saving: false,
     exposureError: '',
     connected: false,
-    busy: '',
-    notice: '',
+    busy: null as { id: string, action: 'register' | 'remove' | 'reload' } | null,
+    lastSync: 0,
+    refreshing: false,
     seq: 0,
   }),
   getters: {
     endpoint: (s) => s.data.endpoint,
     online: (s) => s.data.servers.filter((x) => x.online),
+    calls: (s) => s.data.activeCalls ?? s.data.servers.reduce(
+      (total, x) => total + (x.calls ?? 0) + (x.previousCalls ?? 0), 0),
     tools(): number {
       return this.online.reduce((n, s) => n + s.tools.length, 0)
     },
@@ -45,47 +48,41 @@ export const gateway = defineStore('gateway', {
         this.saving = false
       }
     },
-    async sync() {
+    async sync(background = false) {
+      if (background && this.refreshing) return
+      this.refreshing = true
       const seq = ++this.seq
       try {
         const data = await state()
         if (this.seq === seq) {
           this.data = data
+          this.lastSync = Date.now()
           this.connected = true
         }
       } catch {
         if (this.seq === seq) this.connected = false
+      } finally {
+        if (this.seq === seq) this.refreshing = false
       }
     },
     async changeService(id: string, registration?: Registration) {
       if (this.busy) throw Error('请等待当前操作完成')
-      this.busy = id
-      this.notice = ''
+      this.busy = { id, action: registration ? 'register' : 'remove' }
       try {
         await updateService(id, registration)
-        this.notice = id + (registration ? ' 已注册' : ' 已注销')
       } finally {
         await this.sync()
-        this.busy = ''
+        this.busy = null
       }
     },
-    async load(id: string) {
+    async load(id: string, adding = false) {
       if (this.busy) throw Error('正在加载其他服务')
-      this.busy = id
-      this.notice = ''
+      this.busy = { id, action: adding ? 'register' : 'reload' }
       try {
-        const d = await reload(id)
-        this.notice =
-          id +
-          ' 已加载 · 新增 ' +
-          d.added.length +
-          ' · 更新 ' +
-          d.changed.length +
-          ' · 移除 ' +
-          d.removed.length
+        return await reload(id)
       } finally {
         await this.sync()
-        this.busy = ''
+        this.busy = null
       }
     },
   },

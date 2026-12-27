@@ -17,6 +17,7 @@ import {
 import { Button, ScrollArea } from '@/components/ui'
 import { ToolList, Endpoint } from '@/components/common'
 import { gateway } from '@/stores'
+import type { ParameterChange, Service } from '@/types'
 const g = gateway(),
   q = ref(''),
   filter = ref('全部'),
@@ -25,15 +26,58 @@ const g = gateway(),
   id = ref(''),
   url = ref(''),
   action = ref<'register' | 'existing' | 'remove'>('register'),
-  error = ref('')
+  error = ref(''),
+  failedRow = ref('')
 const locked = computed(() => !!g.busy || !g.connected || g.data.starting)
 const toast = ref('')
 const TOAST_DURATION_MS = 3500
-const { start: dismissLater } = useTimeoutFn(
+const { start: dismissLater, stop: cancelDismiss } = useTimeoutFn(
   () => { toast.value = '' },
   TOAST_DURATION_MS,
   { immediate: false },
 )
+const phases = {
+  connecting: '正在连接',
+  discovering: '正在读取工具',
+  publishing: '正在切换目录',
+  cleanup: '已切换，正在清理旧连接',
+}
+function status(service: Service): string {
+  if (!g.connected) return '状态未知'
+  if (service.failed) return service.online ? '保留旧版' : '加载失败'
+  return service.online ? '在线' : '离线'
+}
+function reloading(id: string): boolean {
+  return g.busy?.id === id && g.busy.action === 'reload'
+}
+function activity(s: Service): string {
+  if (!g.connected) return '调用状态未知'
+  const counts = []
+  if (s.calls) counts.push(s.calls + ' 个调用执行中')
+  if (s.previousCalls) counts.push('旧连接 ' + s.previousCalls + ' 个调用执行中')
+  return counts.join(' · ') || '暂无调用'
+}
+function progressText(s: Service): string {
+  if (!s.progress) return ''
+  return phases[s.progress.phase] +
+    (s.progress.phase === 'discovering' ? ' · 已读取 ' + s.progress.pages + ' 页' : '')
+}
+function method(name: string): string {
+  return g.data.exposure.mode === 'native' ? name : name.slice(name.indexOf('__') + 2)
+}
+function changeLabel(field: ParameterChange): string {
+  if (field.change === 'removed') return '移除参数'
+  if (field.change === 'added') return field.required ? '新增必填' : '新增可选'
+  const changes = []
+  if (field.change === 'changed') changes.push('定义变化')
+  if (field.required !== field.wasRequired) changes.push(field.required ? '改为必填' : '改为可选')
+  return changes.join('、')
+}
+function success(message: string): void {
+  cancelDismiss()
+  toast.value = message
+  dismissLater()
+}
 const list = computed(() =>
   g.data.servers.filter(
     (s) =>
@@ -45,29 +89,34 @@ const list = computed(() =>
 async function load(name: string, adding = false): Promise<void> {
   toast.value = ''
   error.value = ''
+  failedRow.value = ''
   if (adding && g.data.servers.some((s) => s.id === name)) {
     error.value = '此服务已经注册，请直接重载。'
     return
   }
   try {
-    if (!adding || action.value === 'existing') await g.load(name)
-    else await g.changeService(name, { id: name, url: url.value })
-    if (adding) {
-      q.value = ''
-      filter.value = '全部'
-      expanded.value = name
-      dialog.value?.close()
-      g.notice = ''
-      toast.value = name + ' 注册成功'
-      dismissLater()
+    if (!adding) {
+      const delta = await g.load(name)
+      success(name + ' 重载成功 · 新增 ' + delta.added.length + ' · 修改 ' +
+        delta.changed.length + ' · 移除 ' + delta.removed.length)
+      return
     }
+    if (action.value === 'existing') await g.load(name, true)
+    else await g.changeService(name, { id: name, url: url.value })
+    q.value = ''
+    filter.value = '全部'
+    expanded.value = name
+    dialog.value?.close()
+    success(name + ' 注册成功')
   } catch (e) {
+    if (!adding) failedRow.value = name
     error.value = e instanceof Error ? e.message : '加载失败'
   }
 }
 function openRegistration(name = ''): void {
   toast.value = ''
   error.value = ''
+  failedRow.value = ''
   action.value = name ? 'remove' : 'register'
   id.value = name
   url.value = ''
@@ -83,6 +132,7 @@ async function submit(): Promise<void> {
     await g.changeService(id.value)
     if (expanded.value === id.value) expanded.value = ''
     dialog.value?.close()
+    success(id.value + ' 已注销')
   } catch (e) {
     error.value = e instanceof Error ? e.message : '注销失败'
   }
@@ -93,7 +143,8 @@ async function submit(): Promise<void> {
     <div>
       <h1>服务管理</h1>
       <p class="sub">
-        {{ g.online.length }} 个服务在线，提供 {{ g.tools }} 个工具
+        <template v-if="g.connected">{{ g.online.length }} 个服务在线 · {{ g.tools }} 个工具 · {{ g.calls }} 个调用执行中</template>
+        <template v-else>无法确认服务状态</template>
       </p>
     </div>
     <Button
@@ -124,86 +175,111 @@ async function submit(): Promise<void> {
         class="h-9 w-40 outline-none"
     /></label>
   </div>
-  <p role="status" v-if="g.notice || error" class="mb-4 break-all text-sm">
-    {{ error || g.notice }}
-  </p>
-  <div class="overflow-hidden rounded-xl border shadow-xs">
+  <ScrollArea type="auto" class="@container rounded-xl border shadow-xs lg:max-h-[max(24rem,calc(100dvh-24rem))]">
     <article v-for="s in list" :key="s.id" class="border-b last:border-none">
-      <div class="flex items-center gap-2 p-3 sm:gap-5 sm:p-5">
+      <div class="flex items-center gap-1 p-3 @2xl:gap-4 @2xl:p-5">
         <button
           class="flex min-w-0 flex-1 items-center gap-3 text-left"
           :aria-expanded="expanded === s.id"
           @click="expanded = expanded === s.id ? '' : s.id"
         >
           <span
-            class="grid size-10 shrink-0 place-items-center rounded-lg border bg-muted/60 max-sm:hidden"
+            class="hidden size-10 shrink-0 place-items-center rounded-lg border bg-muted/60 @2xl:grid"
             ><component
               :is="s.transport === 'HTTP' ? Globe : Terminal"
               class="size-5"
           /></span>
           <span class="min-w-0"
             ><strong class="block truncate text-base">{{ s.id }}</strong
-            ><span class="text-xs text-muted-foreground"
-              >{{ s.transport }}　·　{{ s.tools.length }} 个工具</span
-            ></span
-          >
+            ><span class="block truncate text-xs text-muted-foreground">
+              <span v-if="s.progress && g.connected" class="text-primary" role="status"
+                :title="progressText(s)">{{ progressText(s) }}</span>
+              <template v-else>
+                {{ s.transport }} · {{ s.tools.length }} 个工具
+                <template v-if="s.serverVersion"> · 上游 {{ s.serverVersion }}</template>
+              </template>
+            </span>
+            <span class="block truncate text-xs tabular-nums @3xl:hidden" :title="activity(s)"
+              :class="g.connected && (s.calls || s.previousCalls) ? 'text-primary' : 'text-muted-foreground'">
+              {{ activity(s) }}
+            </span>
+          </span>
         </button>
-        <span class="text-xs text-muted-foreground max-md:hidden">{{
-          s.updated
-            ? '加载于 ' + new Date(s.updated).toLocaleTimeString()
-            : '未加载'
-        }}</span>
+        <span class="hidden shrink-0 text-right text-xs tabular-nums @3xl:block"
+          :class="g.connected && (s.calls || s.previousCalls) ? 'text-primary' : 'text-muted-foreground'">
+          {{ activity(s) }}
+        </span>
+        <span class="hidden text-right text-xs leading-5 text-muted-foreground tabular-nums @2xl:block">
+          <span v-if="s.revision" class="block">目录 #{{ s.revision }}</span>
+          {{ s.updated ? new Date(s.updated).toLocaleTimeString() + ' 加载' : '未加载' }}
+        </span>
         <span
-          class="rounded-full px-2.5 py-1 text-xs"
+          class="shrink-0 rounded-full px-2 py-1 text-xs"
           :class="
-            s.online && !s.failed
+            !g.connected ? 'bg-muted text-muted-foreground' : s.online && !s.failed
               ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-              : 'bg-orange-500/10 text-orange-600'
+              : 'bg-orange-500/10 text-orange-700 dark:text-orange-300'
           "
-          >{{
-            s.failed
-              ? s.online
-                ? '保留旧版'
-                : '加载失败'
-              : s.online
-                ? '在线'
-                : '离线'
-          }}</span
-        >
+          >{{ status(s) }}</span>
         <Button
           size="sm"
           variant="outline"
-          :disabled="locked"
+          :disabled="locked || !!s.progress"
+          :aria-busy="reloading(s.id) || !!s.progress"
+          class="w-8 transition-colors @2xl:w-20"
           @click="load(s.id)"
           :aria-label="'重载 ' + s.id"
-          ><RefreshCw :class="{ 'animate-spin': g.busy === s.id }" /><span
-            class="max-sm:hidden"
+          ><RefreshCw :class="{ 'motion-safe:animate-spin': reloading(s.id) || (g.connected && !!s.progress) }" /><span
+            class="hidden @2xl:inline"
             >重载</span
           ></Button
         >
         <Button
           size="sm"
           variant="ghost"
-          class="text-destructive"
-          :disabled="locked"
+          class="w-8 text-destructive transition-colors @2xl:w-20"
+          :disabled="locked || !!s.progress"
           :aria-label="'注销 ' + s.id"
           @click="openRegistration(s.id)"
-          ><Trash2 /><span class="max-sm:hidden">注销</span></Button
+          ><Trash2 /><span class="hidden @2xl:inline">注销</span></Button
         >
         <Button
           size="icon"
           variant="ghost"
-          aria-label="展开工具"
+          :aria-expanded="expanded === s.id"
+          :aria-label="(expanded === s.id ? '收起 ' : '展开 ') + s.id + ' 详情'"
           @click="expanded = expanded === s.id ? '' : s.id"
           ><ChevronDown :class="{ 'rotate-180': expanded === s.id }"
         /></Button>
       </div>
-      <ScrollArea
-        v-if="expanded === s.id"
-        class="border-t bg-muted/20"
-        :style="{ height: Math.min(360, 12 + s.tools.length * 83) + 'px' }"
-        ><ToolList :tools="s.tools"
-      /></ScrollArea>
+      <p v-if="failedRow === s.id && error" role="alert" class="px-4 pb-3 text-sm text-destructive">{{ error }}</p>
+      <ScrollArea v-if="expanded === s.id" as="section" type="auto"
+        :aria-label="s.id + ' 详情'" class="max-h-[60dvh] border-t bg-muted/20 lg:mr-3 lg:max-h-[45dvh]">
+        <div v-if="s.updated" class="border-b px-4 py-3 text-xs leading-6">
+          <p class="break-all text-muted-foreground">
+            {{ s.online && g.connected ? '当前目录' : '上次加载' }} #{{ s.revision ?? '—' }}
+            · {{ s.serverVersion ? '上游 ' + s.serverVersion : '上游版本未知' }}
+            · {{ new Date(s.updated).toLocaleString() }}
+          </p>
+          <p v-if="g.connected && s.failed && s.online" class="text-amber-700 dark:text-amber-300">
+            最近一次加载失败，继续使用目录 #{{ s.revision }}。
+          </p>
+          <p v-if="s.calls || s.previousCalls" class="text-primary">{{ activity(s) }}</p>
+          <div v-if="s.delta && (s.revision ?? 0) > 1" class="mt-1 space-y-1 break-all">
+            <h3 class="font-medium">上次成功重载 · 新增 {{ s.delta.added.length }} · 修改 {{ s.delta.changed.length }} · 移除 {{ s.delta.removed.length }}</h3>
+            <p v-if="s.delta.added.length"><span class="mr-2 text-primary">新增</span>{{ s.delta.added.map(method).join('、') }}</p>
+            <p v-if="s.delta.removed.length"><span class="mr-2 text-destructive">移除</span>{{ s.delta.removed.map(method).join('、') }}</p>
+            <div v-for="name in s.delta.changed" :key="name">
+              <span class="mr-2 text-muted-foreground">修改</span><code>{{ method(name) }}</code>
+              <span v-for="field in s.parameterChanges?.[name]?.changes" :key="field.name" class="ml-3 inline-block max-w-full">
+                {{ changeLabel(field) }} <code>{{ field.name }}</code>
+              </span>
+              <span v-if="s.parameterChanges?.[name]?.rulesChanged" class="ml-3">输入规则变化</span>
+            </div>
+          </div>
+        </div>
+        <ToolList :tools="s.tools" :offline="!s.online" />
+      </ScrollArea>
     </article>
     <p v-if="!list.length" class="p-8 text-center text-muted-foreground">
       {{
@@ -214,7 +290,7 @@ async function submit(): Promise<void> {
             : '暂无服务，请先注册'
       }}
     </p>
-  </div>
+  </ScrollArea>
   <div class="mt-9 flex items-center justify-between">
     <h2 class="flex items-center gap-2">
       <Cable class="size-4" />客户端接入地址
@@ -236,10 +312,11 @@ async function submit(): Promise<void> {
   </Teleport>
   <dialog
     ref="dialog"
-    class="m-auto w-[min(92vw,460px)] rounded-xl border bg-background p-6 text-foreground shadow-lg backdrop:bg-black/40"
+    class="m-auto max-h-none w-[min(92vw,460px)] overflow-hidden rounded-xl border bg-background p-0 text-foreground shadow-lg backdrop:bg-black/40"
     @cancel="g.busy && $event.preventDefault()"
   >
-    <form @submit.prevent="submit">
+    <ScrollArea type="auto" class="max-h-[calc(100dvh-3rem)]">
+    <form class="p-6" @submit.prevent="submit">
       <div class="flex justify-between">
         <h2>{{ action === 'remove' ? '注销服务' : '注册服务' }}</h2>
         <Button
@@ -288,6 +365,7 @@ async function submit(): Promise<void> {
         </template>
       </Button>
     </form>
+    </ScrollArea>
   </dialog>
 </template>
 

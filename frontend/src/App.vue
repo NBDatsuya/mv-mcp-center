@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { onUnmounted, watchEffect } from 'vue'
-import { usePreferredDark } from '@vueuse/core'
+import { computed, watchEffect } from 'vue'
+import { useIntervalFn, usePreferredDark } from '@vueuse/core'
 import { PanelLeft, ChevronRight, Monitor, Sun, Moon } from 'lucide-vue-next'
 import { Button, ScrollArea } from '@/components/ui'
 import { sections } from '@/router'
@@ -15,8 +15,12 @@ watchEffect(() =>
   ),
 )
 void store.sync()
-const timer = setInterval(() => store.sync(), 5000)
-onUnmounted(() => clearInterval(timer))
+const NORMAL_POLL_MS = 5000
+const PROGRESS_POLL_MS = 750
+const interval = computed(() => store.connected && (store.busy ||
+  store.data.servers.some((service) => service.progress || service.previousCalls))
+  ? PROGRESS_POLL_MS : NORMAL_POLL_MS)
+useIntervalFn(() => void store.sync(true), interval)
 </script>
 <template>
   <div class="flex h-dvh text-sm">
@@ -57,7 +61,7 @@ onUnmounted(() => clearInterval(timer))
             v-if="!pref.compact"
             ><span class="max-sm:hidden">{{ s.label }}</span>
             <small
-              v-if="s.path === '/servers' || s.path === '/tools'"
+              v-if="store.connected && (s.path === '/servers' || s.path === '/tools')"
               class="ml-auto tabular-nums max-sm:hidden"
               >{{
                 s.path === '/servers' ? store.data.servers.length : store.tools
@@ -113,6 +117,10 @@ onUnmounted(() => clearInterval(timer))
           ><Moon class="dark:hidden" /><Sun class="hidden dark:block"
         /></Button>
       </header>
+      <p v-if="!store.connected && store.lastSync" role="alert"
+        class="border-b border-amber-500/30 bg-amber-500/10 px-4 py-2 text-sm text-amber-800 dark:text-amber-200">
+        数据已过期。以下为 {{ new Date(store.lastSync).toLocaleString() }} 的快照，正在重新连接。
+      </p>
       <ScrollArea class="min-h-0 flex-1" type="auto"
         ><main class="mx-auto max-w-6xl p-4 sm:p-9"><RouterView /></main
       ></ScrollArea>

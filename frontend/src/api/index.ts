@@ -23,8 +23,9 @@ export async function saveExposure(settings: Exposure): Promise<void> {
   })
   if (!response.ok) throw Error('保存失败')
 }
+const STATE_TIMEOUT_MS = 5000
 export async function state(): Promise<Snapshot> {
-  const r = await fetch('/api/state')
+  const r = await fetch('/api/state', { signal: AbortSignal.timeout(STATE_TIMEOUT_MS) })
   if (!r.ok) throw Error('网关不可用')
   return r.json()
 }
