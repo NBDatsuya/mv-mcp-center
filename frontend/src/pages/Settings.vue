@@ -23,7 +23,7 @@ const baseline = ref<Exposure | null>(null)
 const saved = ref(false)
 const selection = computed(() => draft.value ?? g.data.exposure)
 const selectedPins = computed(() => new Set(selection.value.pins))
-const calls = computed(() => g.data.servers.reduce((sum, server) => sum + (server.calls ?? 0), 0))
+const calls = computed(() => g.calls)
 const locked = computed(() => !g.connected || g.saving || g.data.starting)
 const conflict = computed(() => !!baseline.value && !same(baseline.value, g.data.exposure))
 
