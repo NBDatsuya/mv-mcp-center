@@ -100,7 +100,7 @@ function sendPage(req, res) {
 export async function gateway(
   file,
   port = 0,
-  { startupTimeoutMs = 15000, onListening } = {},
+  { startupTimeoutMs = 15000, reloadTimeoutMs = 15000, onListening } = {},
 ) {
   const ready = Promise.withResolvers()
   const settingsPath = join(dirname(file), 'work', basename(file) + '.exposure.json')
@@ -155,7 +155,7 @@ export async function gateway(
     for (const [id, spec] of Object.entries(fresh.servers)) {
       if (isDeepStrictEqual(specs[id], spec) && !errors.has(id)) continue
       try {
-        await reload(id, spec, AbortSignal.timeout(15000))
+        await reload(id, spec, AbortSignal.timeout(reloadTimeoutMs))
       } catch {
         // A failed replacement leaves the active configuration in place.
         if (!Object.hasOwn(specs, id)) specs[id] = spec
@@ -173,10 +173,8 @@ export async function gateway(
   })
   async function reload(id, spec, signal) {
     try {
-      const changes = await catalog.reload(id, spec, signal)
-      signal?.throwIfAborted()
-      errors.delete(id)
-      return changes
+      // The catalog checks the deadline before publication. Cleanup may finish later.
+      return await catalog.reload(id, spec, signal)
     } catch (e) {
       errors.add(id)
       throw e
@@ -194,7 +192,10 @@ export async function gateway(
     }
   }
   catalog.onChange = (id, spec) => {
-    if (spec) specs[id] = spec
+    if (spec) {
+      specs[id] = spec
+      errors.delete(id)
+    }
     if (starting) return
     notify()
   }
@@ -335,12 +336,14 @@ export async function gateway(
         : routerTools.length + (active.mode === 'hybrid'
           ? catalog.list().filter((tool) => active.pins.has(tool.name)).length : 0),
       sessions: sessions.size,
+      activeCalls: catalog.activeCalls,
       servers: Object.keys(specs).map((id) => ({
         id,
         tools: [],
         online: false,
         transport: specs[id].url ? 'HTTP' : 'stdio',
         ...live.get(id),
+        progress: catalog.busy.get(id),
         failed: errors.has(id),
       })),
     })
@@ -391,7 +394,7 @@ export async function gateway(
     return serialize(async () => {
       const fresh = (await config()).servers
       if (!Object.hasOwn(fresh, id)) return res.status(404).json({})
-      const delta = await reload(id, fresh[id], AbortSignal.timeout(15000))
+      const delta = await reload(id, fresh[id], AbortSignal.timeout(reloadTimeoutMs))
       res.json(delta)
     })
   })

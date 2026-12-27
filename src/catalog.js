@@ -1,7 +1,7 @@
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
-import { isDeepStrictEqual } from 'node:util'
+import { compareTools } from './tool-changes.js'
 import { resolve } from 'node:path'
 import { z } from 'zod'
 
@@ -48,15 +48,10 @@ export const parse = (raw) =>
     })
     .parse(raw)
 
-function retire(entry) {
-  if (!entry) return
-  entry.retired = true
-  if (!entry.calls) return entry.client.close().catch(() => {})
-}
-
 export class Catalog {
   entries = new Map()
-  busy = new Set()
+  busy = new Map()
+  draining = new Set()
   onChange = () => {}
   constructor(root) {
     this.root = root
@@ -64,7 +59,26 @@ export class Catalog {
   list() {
     return [...this.entries.values()].flatMap((e) => (e.online ? e.tools : []))
   }
+  /** Include calls retained by earlier swaps and removals. */
+  get activeCalls() {
+    let count = 0
+    for (const entry of this.entries.values()) count += entry.calls
+    for (const entry of this.draining) count += entry.calls
+    return count
+  }
+  retire(entry) {
+    if (!entry) return
+    if (entry.calls) {
+      this.draining.add(entry)
+      return
+    }
+    this.draining.delete(entry)
+    return entry.client.close().catch(() => {})
+  }
   view() {
+    const previous = new Map()
+    for (const entry of this.draining)
+      previous.set(entry.id, (previous.get(entry.id) ?? 0) + entry.calls)
     return [...this.entries].map(([id, e]) => ({
       id,
       transport: e.transport,
@@ -75,12 +89,17 @@ export class Catalog {
       online: e.online,
       updated: e.updated,
       delta: e.delta,
+      parameterChanges: e.parameterChanges,
+      revision: e.revision,
+      serverVersion: e.serverVersion,
+      previousCalls: previous.get(id) ?? 0,
       calls: e.calls,
     }))
   }
   async reload(id, spec, signal, recovering, beforePublish) {
     if (this.busy.has(id)) throw Error('服务正在刷新')
-    this.busy.add(id)
+    const progress = { phase: 'connecting', pages: 0 }
+    this.busy.set(id, progress)
     const old = this.entries.get(id)
     const client = new Client({
       name: 'mv-mcp-center',
@@ -88,6 +107,7 @@ export class Catalog {
       version: metadata.version,
     })
     const next = {
+      id,
       client,
       tags: spec.tags,
       transport: spec.url ? 'HTTP' : 'stdio',
@@ -111,6 +131,9 @@ export class Catalog {
             stderr: 'ignore',
           })
       await client.connect(transport, { timeout: 15000, signal })
+      progress.phase = 'discovering'
+      const version = client.getServerVersion()?.version
+      if (version && /^[a-zA-Z0-9._+-]{1,64}$/.test(version)) next.serverVersion = version
       const tools = [],
         names = new Set()
       let cursor
@@ -120,6 +143,7 @@ export class Catalog {
           { cursor },
           { timeout: 10000, signal },
         )
+        progress.pages++
         for (const tool of page.tools) {
           if (spec.allowedTools && !spec.allowedTools.includes(tool.name))
             continue
@@ -133,18 +157,11 @@ export class Catalog {
       } while (cursor)
       signal?.throwIfAborted()
       if (!next.online) throw Error('服务已断开')
-      const prior = new Map(old?.tools.map((t) => [t.name, t]))
-      const added = [],
-        changed = []
-      for (const t of tools) {
-        if (!prior.has(t.name)) added.push(t.name)
-        else if (!isDeepStrictEqual(prior.get(t.name), t)) changed.push(t.name)
-        prior.delete(t.name)
-      }
+      progress.phase = 'publishing'
       Object.assign(next, {
         tools,
-        updated: Date.now(),
-        delta: { added, changed, removed: [...prior.keys()] },
+        revision: (old?.revision ?? 0) + 1,
+        ...compareTools(old?.tools, tools),
       })
       if (spec.restartOnExit) {
         const supervisor =
@@ -167,13 +184,18 @@ export class Catalog {
         next.pid = transport.pid
       }
       // A new registration must be durable before any session can discover it.
+      signal?.throwIfAborted()
       if (beforePublish) await beforePublish()
+      next.updated = Date.now()
       this.entries.set(id, next)
+      progress.phase = 'cleanup'
+      const closing = this.retire(old)
       this.onChange(id, spec)
-      if (old?.supervisor && !recovering) await old.supervisor.stop()
-      await retire(old)
+      if (old?.supervisor && !recovering) await old.supervisor.stop().catch(() => {})
+      await closing
       return next.delta
     } catch (error) {
+      if (this.entries.get(id) === next) return next.delta
       await client.close().catch(() => {})
       throw error
     } finally {
@@ -193,14 +215,15 @@ export class Catalog {
       })
     } finally {
       entry.calls--
-      if (entry.retired && !entry.calls) await retire(entry)
+      if (!entry.calls && this.draining.has(entry)) await this.retire(entry)
     }
   }
   async remove(id) {
     const entry = this.entries.get(id)
     this.entries.delete(id)
+    const closing = this.retire(entry)
     await entry?.supervisor?.stop()
-    await retire(entry)
+    await closing
     this.onChange()
   }
   async close() {
