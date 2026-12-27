@@ -19,7 +19,7 @@
   - [2.2 路由、原生与混合模式](#22-路由原生与混合模式)
   - [2.3 工具固定与模式切换](#23-工具固定与模式切换)
 - [§3. 服务配置与管理](#3-服务配置与管理)
-  - [3.1 注册服务](#31-注册服务)
+  - [3.1 注册和注销服务](#31-注册和注销服务)
   - [3.2 单服务重载](#32-单服务重载)
   - [3.3 配置监听与进程恢复](#33-配置监听与进程恢复)
   - [3.4 标签筛选](#34-标签筛选)
@@ -48,6 +48,8 @@
 ### 1.1 环境要求
 
 准备 Node.js 22.19 或更高版本和 pnpm 12.6.0。网关和 Vue 管理台共用一份 pnpm 锁文件。Windows 后台部署还需要 PowerShell 7 和 npm。
+
+20261228 Alpha 需要手动更新。打开“关于和更新”可查看当前版本、复制脱敏诊断摘要或前往 [GitHub 发行页](https://github.com/NBDatsuya/mv-mcp-center/releases)。此版本暂不支持运行中替换内核。
 
 ### 1.2 本地启动与验证
 
@@ -91,10 +93,13 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 | `mv-mcp-center stop` | 停止后台网关 |
 | `mv-mcp-center restart` | 重启后台网关 |
 | `mv-mcp-center open` | 打开管理台 |
+| `mv-mcp-center register <服务名> <程序> [参数...]` | 向正在运行的本机网关登记 stdio 服务 |
 
 ## §2. 客户端接入
 
 ### 2.1 统一入口
+
+在“客户端接入”页面选择 Codex、Antigravity、DSH 或 Hermes，点击“复制配置”即可复制当前标签下的配置片段。只需要 URL 时，点击“复制地址”。管理台不会修改客户端文件。
 
 在支持 Streamable HTTP 的 MCP 客户端中添加服务，地址填 `http://127.0.0.1:3717/mcp`。多个客户端可以共用这个地址，各自建立会话，共享上游连接。浏览器访问根路径 `/` 打开管理台。
 
@@ -110,9 +115,11 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 
 ### 2.3 工具固定与模式切换
 
-选择「混合」后，勾选希望直接调用的工具。其余工具仍可通过 `call_tool` 调用。清空选择后只显示三个路由工具。
+选择“混合”后，按服务勾选希望直接调用的工具。其余工具仍可通过 `call_tool` 调用。清空选择后只显示三个路由工具。
 
-网关保存模式和勾选项，重启后继续使用。更改会影响所有使用 `/mcp` 的客户端，包括已连接的会话。若工具列表未刷新，请重新连接客户端。
+选择模式、勾选工具或清空选择时，页面只修改草稿。点击“保存更改”后，网关一起保存模式和勾选项，重启后继续使用。点击“取消更改”可恢复当前设置。主题和侧栏偏好立即生效，仅保存在当前浏览器。
+
+保存会改变所有 `/mcp` 客户端后续可见和可调用的工具，包括已连接的会话。已经开始的调用会继续执行。页面定期刷新调用数，耗时很短的调用可能不会显示。若客户端的工具列表未刷新，请重新连接。
 
 需要让某个客户端独立于全局设置时，可以改用以下路径。
 
@@ -121,9 +128,23 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 
 ## §3. 服务配置与管理
 
-### 3.1 注册服务
+### 3.1 注册和注销服务
 
-在 `mv-mcp-center.local.json` 的 `servers` 中登记可信服务。相对路径以配置文件所在目录为准。保存后，在管理台点击「注册服务」，输入新增的服务名，再点击「读取并注册」。重启网关会重新读取全部条目。默认关闭配置监听，此时删除条目后需要重启网关。
+在“服务管理”中点击“注册服务”，选择“新增 HTTP 服务”，填写服务名和已启动的 Streamable HTTP 地址，点击“连接并注册”。网关成功读取工具定义后才保存配置。重名或连接失败时保留原配置。服务名用小写字母开头，最多 31 个字符，可以包含数字和连字符。
+
+本机 stdio 服务通过 CLI 登记。只登记可信程序，网关会立即启动它。CLI 以执行命令时所在的目录作为服务的工作目录。例如，在项目根目录运行以下命令，可以另取一个名称登记示例时钟。
+
+```powershell
+mv-mcp-center register demo-clock node examples/clock.js
+```
+
+未安装全局 CLI 时使用 `node src/cli.js register demo-clock node examples/clock.js`。CLI 与网关需要使用同一用户的主目录。非默认端口请让 CLI 使用相同的 `MV_MCP_CENTER_PORT`。网页不接收启动命令。
+
+点击服务行的“注销”并确认，网关会从配置中删除该服务，停止接受对它的新调用，等在途调用完成后关闭连接。重启后仍然生效。注销不会卸载程序或关闭独立运行的 HTTP 服务。
+
+本机管理接口的写请求需要与网关地址一致的 `Origin` 和 `x-mv-mcp-center: local`。使用 `POST /api/servers` 提交 JSON，例如 `{"id":"local","url":"http://127.0.0.1:8080/mcp"}`，使用 `DELETE /api/servers/local` 注销。这些管理操作与 `/mcp` 客户端工具分开。
+
+如果已经在 `mv-mcp-center.local.json` 的 `servers` 中添加了新条目，可在“注册服务”中选择“读取已有配置”，输入服务名后点击“读取并注册”。已加载的服务使用“重载”。相对路径以配置文件所在目录为准。
 
 ```json
 {
@@ -138,7 +159,11 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 
 ### 3.2 单服务重载
 
-在管理台点击「重载」后，网关会启动候选连接，读取所有分页的工具定义，对比新增、删除与变化的工具。候选可用才切换，旧连接等待进行中的调用结束。失败保留原连接。客户端可接收 `notifications/tools/list_changed`，缓存旧参数的客户端可能仍需重连。
+在“服务管理”中点击“重载”，网关会建立候选连接，读完所有分页并检查工具名。验证通过后，新调用使用新目录，旧连接等正在执行的调用结束后再关闭。切换前验证失败或超时，网关保留原来的健康连接。
+
+展开服务可查看最近一次成功重载时新增、修改和移除的工具，以及顶层参数变化。上游版本由服务报告。同一服务每次成功加载时，目录批次都会递增，即使上游版本没变。重启网关或重新注册服务后，批次从头计算。
+
+已接入路由的会话可以再次调用 `list_tools` 查看新定义。如果 `call_tool` 的 `params` 未通过工具输入校验，网关返回 `INVALID_PARAMS` 和完整的 `current_schema`。请核对参数后再发起调用。直接使用原生工具或在本地拦截请求的客户端仍可能需要刷新或重连。
 
 仅对允许并行启动的服务使用此操作。独占端口、设备或数据库的服务可能无法同时启动两个实例。HTTP 重载只重新连接和发现工具，不会重启外部 HTTP 进程。mv-mcp-center 不自动重试写操作。
 
@@ -156,6 +181,10 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 ## §4. 工具发现与调用
 
 ### 4.1 路由工具
+
+在“工具目录”左侧选择服务，右侧展开方法查看输入参数。通用路由和混合模式下显示原始方法名，例如 `now`。原生平铺模式下显示 `clock__now`。混合模式中固定的工具仍使用完整名称直接调用。
+
+展开方法后，点击“复制模板”可取得当前全局模式下的 `tools/call` 参数。模板只列出顶层必填项，请对照“原始定义”替换占位符并核对类型。复制操作不会调用工具。
 
 在通用路由或混合模式下，按以下顺序查找并调用工具。
 
@@ -204,7 +233,7 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 
 ## §5. 使用边界与安全限制
 
-网关仅在回环地址监听，未实现账户、按应用授权或密钥存储。本机其他程序可以调用工具、查看定义、请求重载。不要转发端口。暂不接入私人数据库、不可逆写入工具或生产凭据。客户端共享上游连接，不提供跨用户隔离。stdio 子进程默认只继承 SDK 允许的环境项。
+网关仅在回环地址监听，未实现账户、按应用授权或密钥存储。本机其他程序可以调用工具、查看定义、请求重载，也可以提交注册和注销请求。请勿转发端口。暂不接入私人数据库、不可逆写入工具或生产凭据。客户端共享上游连接，不提供跨用户隔离。stdio 子进程默认只继承 SDK 允许的环境项。
 
 工具名采用服务名加双下划线，完整名称限 64 个字符。现有 1MCP 的命名和项目提示词需要在迁移前对照。当前没有持久化会话或 HTTP 上游自动恢复。
 
@@ -212,6 +241,7 @@ pwsh.exe -NoProfile -File .\scripts\uninstall.ps1
 
 - `src/main.js` 负责启动和关闭网关，`src/cli.js` 提供 Windows 后台管理命令。
 - `src/catalog.js` 负责上游连接、工具命名、转发和重载。
+- `src/registry.js` 负责服务登记、冲突检查与配置保存。
 - `src/gateway.js` 负责 HTTP 会话及管理页接口。
 - `src/router.js` 解析入口路径，处理工具发现、参数校验和路由调用。
 - `frontend/` 包含 Vue 管理台。没有前端构建产物时，网关使用 `public/` 下的管理页。
@@ -229,7 +259,7 @@ NBDatsuya 负责工具整合与适配。感谢以下项目的作者和贡献者�
 
 - [1MCP](https://github.com/1mcp-app/agent) 还提供了工具搜索、参数计数和清单分页的实现，已用于 `list_tools`。OAuth 授权上下文和错误诊断目前只通过了独立测试，尚未接入网关。
 - [MCP Router](https://github.com/mcp-router/mcp-router) 的源码为管理台的功能组织和交互设计提供了参考。[MCP Router 许可条款](https://github.com/mcp-router/mcp-router/blob/main/LICENSE.md)
-- [shadcn-vue](https://github.com/unovue/shadcn-vue) 提供了管理台使用的 Button、ScrollArea 和 ScrollBar 组件。[MIT 许可证](https://github.com/unovue/shadcn-vue/blob/dev/LICENSE)
+- [shadcn-vue](https://github.com/unovue/shadcn-vue) 提供了 Button、ScrollArea、ScrollBar 和[本版引入的 Checkbox、Label、Switch](https://github.com/unovue/shadcn-vue/tree/834601f3d2dc8ac892d6a6966e00f1711051c706/apps/v4/registry/new-york-v4/ui)。这些组件沿用 [MIT 许可证](./LICENSE)。
 
 ## §9. 许可证
 
