@@ -21,6 +21,7 @@ export interface Service {
   tools: Tool[]
 }
 export interface Snapshot {
+  version?: string
   exposure: Exposure
   exposedCount: number
   starting: boolean

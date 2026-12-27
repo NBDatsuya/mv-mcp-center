@@ -19,6 +19,7 @@ $('#copy').onclick = async () => {
 }
 function draw() {
   const { servers, sessions } = state
+  $('.version').textContent = state.version ?? ''
   $('#summary').textContent =
     servers.filter((s) => s.online).length +
     ' 个服务在线　/　' +

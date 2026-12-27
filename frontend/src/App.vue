@@ -69,13 +69,14 @@ onUnmounted(() => clearInterval(timer))
       <div
         class="mt-auto border-t px-2 pt-4 pb-2 text-xs text-muted-foreground"
       >
-        <div class="flex items-center gap-2">
+        <RouterLink to="/about" aria-label="查看网关版本和更新"
+          class="flex items-center gap-2 hover:text-foreground">
           <Monitor class="size-4 shrink-0" /><span
             v-if="!pref.compact"
             class="max-sm:hidden"
-            >本地网关 · v0.1.0</span
+            >{{ store.data.version || '本地网关' }}</span
           >
-        </div>
+        </RouterLink>
       </div>
     </aside>
     <div class="flex min-w-0 flex-1 flex-col">

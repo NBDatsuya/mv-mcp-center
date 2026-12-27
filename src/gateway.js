@@ -323,6 +323,7 @@ export async function gateway(
   admin.get('/state', (_req, res) => {
     const live = new Map(catalog.view().map((s) => [s.id, s]))
     res.json({
+      version: metadata.version,
       starting,
       watchConfig,
       configError,
