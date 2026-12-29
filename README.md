@@ -1,5 +1,7 @@
 # Minimum Viable MCP Center
 
+[![M8ven Score](https://m8ven.ai/badge/mcp/nbdatsuya-mv-mcp-center-9ujwuf?v=c05c03f6e723c36c06e144487343d6e8)](https://m8ven.ai/mcp/nbdatsuya-mv-mcp-center-9ujwuf?s=readme)
+
 [简体中文](./README.md) · [English](./docs/readme/en.md) · [Русский](./docs/readme/ru.md) · [Srpskohrvatski](./docs/readme/sh.md)
 
 > **Register once. Run one gateway. Use everywhere.**
